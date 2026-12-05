@@ -245,3 +245,22 @@ The lifecycle experiment finished with 143 of 144 CLI stress trials passing acro
 ## 2026-12-05T23:28:09Z — Separate the overflow fixture's startup and cleanup budgets
 
 The exact ARMv7 suite finished in 244.057 seconds with 65 passes and one harness timeout. Its traceback is at the five-second subprocess communication guard in the never-read follow test. The six new output-volume cases all passed. The fixture starts that timer before the child opens a socket or the mock offers its six-megabyte burst. The implementation now intentionally attempts up to three seconds of drain after output loss, plus separately bounded connection and diagnostic cleanup. The test should observe the peer offering the burst before timing final process cleanup. Keep stdout unread and preserve the required exit status and overflow diagnostic. This is a fixture-only adjustment. The original ARM64 run continues unchanged for evidence.
+
+
+## 2026-12-05T23:30:07Z — Verify the amended fixture on native Python
+
+Test-only commit `f22d4af` leaves the package and integration sources identical to `fe86600`. The amended full suite passed 66 of 66 on CPython 3.14.4 with the exact installed wheel. The changed fixture passed separately on CPython 3.10 through 3.13 and with pure-Python websockets on 3.14. It still verifies exit 1, the overflow diagnostic, and a permanently unread stdout. Native isolated runtime for that case was about 3.23 seconds. The original ARM64 run is still completing and targeted emulated repeats of the amended test remain pending. Report delivery stays on hold until they return.
+
+
+## 2026-12-05T23:33:00Z — Complete split ARM verification and prepare report delivery
+
+The original ARM64 suite completed 65 of 66 in 237.943 seconds with the same five-second guard as its sole error. Both emulated guests passed the exact amended test against the unchanged runtime. Instrumented repeats confirmed exit 1 with the expected diagnostic after 3.181 seconds on ARMv7 and 3.206 seconds on ARM64 from burst offer. The old end-to-end guard saw 5.284 seconds and 5.390 seconds, respectively. The report distinguishes the initial full suites from the targeted fixture reruns. No native ARM or macOS test is claimed.
+
+The report is ready for the verified Projects / Klipipe folder. It includes all five dispositions, exact revisions, and the measured limits and remaining tradeoffs. Next upload the Markdown file and verify its parent, size and checksum.
+
+
+## 2026-12-05T23:33:47Z — Verify report delivery and close Sprint 4
+
+The sanitized Markdown report was delivered to the verified Projects / Klipipe folder through the requested Techbenders account. Readback confirmed file ID `1eKAtcCFSNVEcvc3VgA457n0iihwkv8WE`, the parent folder, the 9,585-byte size, and the matching checksum. The report records both the implementation and test-only revision. The final documentation commit does not change either.
+
+The high-volume acceptance gate passed with pinned real-process and native loopback evidence. Future work should keep an independent reader in the throughput matrix and qualify another upstream pair and native platforms. The older process-exit symptom remains unassigned. Preserve the existing ZIPs and ignore edits outside this commit.
