@@ -157,6 +157,8 @@ class BackpressureTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b"WebSocket", err)
 
     async def test_follow_exits_at_output_buffer_limit_with_stdout_unread(self):
+        burst_offered = asyncio.Event()
+
         async def handler(socket):
             await respond(socket, await receive(socket), {"websocket_id": 17})
             try:
@@ -164,12 +166,16 @@ class BackpressureTests(unittest.IsolatedAsyncioTestCase):
                     await notify(socket, LARGE_CONSOLE)
             except ConnectionClosed:
                 return  # The client can hit its limit before the last batch.
+            finally:
+                burst_offered.set()
             await socket.wait_closed()
 
         async with moonraker(handler) as url:
             with output_descriptors() as (_, writer):
                 async with installed_cli(url, "--follow", stdout=writer) as process:
-                    _, err = await asyncio.wait_for(process.communicate(), PROCESS_TIMEOUT)
+                    await asyncio.wait_for(burst_offered.wait(), 2 * PROCESS_TIMEOUT)
+                    # Bound cleanup separately from interpreter startup and burst delivery.
+                    _, err = await asyncio.wait_for(process.communicate(), PROCESS_TIMEOUT + 1)
         self.assertEqual(process.returncode, 1)
         self.assertIn(b"stdout buffer limit reached", err)
 
