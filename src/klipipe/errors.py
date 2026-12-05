@@ -7,6 +7,13 @@ class ClientError(Exception):
         self.may_have_sent = may_have_sent
 
 
+class OutputError(ClientError):
+    """The local stdout stream is unavailable."""
+
+    def __init__(self, message: str):
+        super().__init__(message, exit_code=1)
+
+
 class RpcError(Exception):
     """A Moonraker error matched to the current request ID."""
 

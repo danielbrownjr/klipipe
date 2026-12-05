@@ -8,8 +8,10 @@ import sys
 from importlib.metadata import version
 
 from .client import Moonraker
-from .config import auth_headers, endpoint, positive_timeout
-from .errors import ClientError, RpcError
+from .config import auth_headers, endpoint, is_cleartext_remote, positive_timeout
+from .errors import ClientError, OutputError, RpcError
+
+PROBE_TIMEOUT = 5.0
 
 
 class Output:
@@ -17,41 +19,67 @@ class Output:
         self.as_json = as_json
         self.secret = secret
         self.broken_pipe = False
+        self.failure: OutputError | None = None
+        self.reported_redaction = False
 
     def redact(self, text: str) -> str:
         return text.replace(self.secret, "[redacted]") if self.secret else text
 
     def diagnostic(self, text: str) -> None:
-        print(f"klip: {self.redact(text)}", file=sys.stderr, flush=True)
+        if sys.stderr is not None:
+            try:
+                print(f"klip: {text}", file=sys.stderr, flush=True)
+            except OSError:
+                pass
 
     def write(self, text: str) -> None:
+        if self.failure is not None:
+            return
         if sys.stdout is None:
-            raise ClientError("stdout is unavailable", exit_code=1)
-        try:
-            sys.stdout.write(text if text.endswith("\n") else text + "\n")
-            sys.stdout.flush()
-        except BrokenPipeError:
-            self.broken_pipe = True
-            raise ClientError("stdout closed", exit_code=1) from None
-        except (OSError, UnicodeError):
-            raise ClientError("could not write console output", exit_code=1) from None
+            self.failure = OutputError("stdout is unavailable")
+        else:
+            try:
+                sys.stdout.write(text if text.endswith("\n") else text + "\n")
+                sys.stdout.flush()
+                return
+            except BrokenPipeError:
+                self.broken_pipe = True
+                self.failure = OutputError("stdout closed")
+            except (OSError, UnicodeError):
+                self.failure = OutputError("could not write stdout")
+        raise self.failure
 
     def console(self, text: str) -> None:
-        text = self.redact(text)
+        masked = self.redact(text)
         if self.as_json:
-            self.write(json.dumps({"type": "console", "scope": "broadcast", "text": text}))
+            event = {"type": "console", "scope": "broadcast", "text": masked}
+            if masked != text:
+                event["redacted"] = True
+            self.write(json.dumps(event))
         else:
-            self.write(text)
+            if masked != text and not self.reported_redaction:
+                self.diagnostic("console text matched the configured credential and was redacted")
+                self.reported_redaction = True
+            self.write(masked)
 
-    def result(self, request_id: int, outcome: str, message: str | None = None,
-               rpc_code: int | None = None) -> None:
-        if self.as_json and not self.broken_pipe:
+    def finish(self, request_id: int, outcome: str, code: int, message: str | None = None,
+               rpc_code: int | None = None) -> int:
+        if self.as_json and self.failure is None:
             event = {"type": "result", "request_id": request_id, "outcome": outcome}
             if message is not None:
-                event["message"] = self.redact(message)
+                event["message"] = message
             if rpc_code is not None:
                 event["rpc_code"] = rpc_code
-            self.write(json.dumps(event))
+            try:
+                self.write(json.dumps(event))
+            except OutputError:
+                pass
+        if self.failure is not None:
+            if outcome == "completed":
+                self.diagnostic(f"execution completed, but {self.failure}")
+                return self.failure.exit_code
+            self.diagnostic(str(self.failure))
+        return code
 
 
 class InteractiveInput:
@@ -103,19 +131,21 @@ def parser() -> argparse.ArgumentParser:
     command.add_argument("--url", help="full ws:// or wss:// endpoint")
     command.add_argument("--connect-timeout", type=positive_timeout, default=5.0,
                          metavar="SECONDS", help="WebSocket open timeout (default: 5)")
-    command.add_argument("--timeout", type=positive_timeout, default=30.0,
-                         metavar="SECONDS", help="per-RPC timeout (default: 30)")
+    command.add_argument("--timeout", type=positive_timeout, metavar="SECONDS",
+                         help="G-code RPC deadline (default: no deadline)")
+    command.add_argument("--allow-insecure-auth", action="store_true",
+                         help="allow credentials over cleartext to a non-loopback endpoint")
     command.add_argument("--json", action="store_true", help="emit JSON Lines events")
     modes = command.add_mutually_exclusive_group()
     modes.add_argument("--follow", action="store_true", help="stream live console broadcasts")
     modes.add_argument("--interactive", action="store_true", help="send a command per input line")
     command.add_argument("gcode", nargs="*", metavar="GCODE",
-                         help="G-code arguments to join with spaces (default: read stdin)")
+                         help="one quoted G-code script (default: read stdin)")
     return command
 
 
 async def execute(client: Moonraker, output: Output, request_id: int, script: str,
-                  timeout: float, *, one_shot: bool = False) -> int:
+                  timeout: float | None, *, one_shot: bool = False) -> int:
     try:
         result = await client.call(
             request_id, "printer.gcode.script", {"script": script}, timeout,
@@ -124,30 +154,24 @@ async def execute(client: Moonraker, output: Output, request_id: int, script: st
         if result != "ok":
             raise ClientError("unexpected G-code RPC result", may_have_sent=True)
     except RpcError as exc:
-        message = f"Moonraker RPC {exc.code}: {exc}"
+        detail = output.redact(str(exc))
+        message = f"Moonraker RPC {exc.code}: {detail}"
         if exc.execution_unknown:
             output.diagnostic(f"execution outcome unknown: {message}")
-            output.result(request_id, "unknown", message, exc.code)
-            return 6
+            return output.finish(request_id, "unknown", 6, message, exc.code)
         output.diagnostic(message)
-        output.result(request_id, "failed", str(exc), exc.code)
-        return 4 if exc.unauthorized else 5
+        return output.finish(request_id, "failed", 4 if exc.unauthorized else 5, detail, exc.code)
     except ClientError as exc:
         if not exc.may_have_sent:
             raise
         output.diagnostic(f"execution outcome unknown: {exc}")
-        output.result(request_id, "unknown", str(exc))
-        return 1 if exc.exit_code == 1 else 6
+        return output.finish(request_id, "unknown", 6, str(exc))
     except asyncio.CancelledError:
         output.diagnostic("interrupted with a request in flight (execution outcome unknown)")
-        try:
-            output.result(request_id, "unknown", "interrupted")
-        except ClientError:
-            pass
+        output.finish(request_id, "unknown", 6, "interrupted")
         raise
 
-    output.result(request_id, "completed")
-    return 0
+    return output.finish(request_id, "completed", 0)
 
 
 async def session(args, url: str, headers: dict[str, str], output: Output, script: str) -> int:
@@ -158,7 +182,9 @@ async def session(args, url: str, headers: dict[str, str], output: Output, scrip
 
         # Moonraker can accept an unauthenticated upgrade. Broadcasts are restricted
         # to authenticated clients, so check a protected, non-actuating endpoint.
-        probe = await client.call(next(ids), "server.websocket.id", {}, args.timeout)
+        probe = await client.call(next(ids), "server.websocket.id", {}, PROBE_TIMEOUT)
+        if output.failure is not None:
+            raise output.failure
         if not isinstance(probe, dict) or type(probe.get("websocket_id")) is not int:
             raise ClientError("invalid reply to the WebSocket authorization check")
         if args.follow:
@@ -166,16 +192,17 @@ async def session(args, url: str, headers: dict[str, str], output: Output, scrip
             return 0
 
         source = InteractiveInput()
+        terminal = sys.stdin.isatty()
         exit_code = 0
         while True:
-            if sys.stdin.isatty():
+            if terminal:
                 print("klip> ", end="", file=sys.stderr, flush=True)
             line = await source.line(client)
             if line is None:
                 return exit_code
             if line.strip():
                 code = await execute(client, output, next(ids), line, args.timeout)
-                if code == 5:
+                if code == 5 and terminal and output.failure is None:
                     exit_code = code
                 elif code:
                     return code
@@ -210,6 +237,8 @@ def main() -> int:
     args = command.parse_args()
     if args.gcode and (args.follow or args.interactive):
         command.error("G-code arguments cannot be combined with --follow or --interactive")
+    if len(args.gcode) > 1:
+        command.error("quote one complete G-code script or supply it on stdin")
     try:
         url = endpoint(args.host, args.port, args.url)
         headers, secret = auth_headers()
@@ -217,8 +246,14 @@ def main() -> int:
         command.error(str(exc))
 
     output = Output(args.json, secret)
+    if secret and is_cleartext_remote(url):
+        if not args.allow_insecure_auth:
+            command.error("use wss:// for credentials, or explicitly pass --allow-insecure-auth")
+        output.diagnostic("warning: sending Moonraker credentials over an unencrypted connection")
     try:
-        script = " ".join(args.gcode)
+        if sys.stdout is not None:
+            sys.stdout.reconfigure(errors="backslashreplace")
+        script = args.gcode[0] if args.gcode else ""
         if not (args.follow or args.interactive):
             if not args.gcode and not sys.stdin.isatty():
                 script = sys.stdin.read()
@@ -228,7 +263,7 @@ def main() -> int:
     except KeyboardInterrupt:
         return 130
     except RpcError as exc:
-        output.diagnostic(f"Moonraker RPC {exc.code}: {exc}")
+        output.diagnostic(f"Moonraker RPC {exc.code}: {output.redact(str(exc))}")
         return 4 if exc.unauthorized else 3
     except ClientError as exc:
         output.diagnostic(str(exc))

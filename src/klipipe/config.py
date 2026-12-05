@@ -66,3 +66,13 @@ def auth_headers() -> tuple[dict[str, str], str]:
     if token:
         return {"Authorization": f"Bearer {token}"}, secret
     return {}, ""
+
+
+def is_cleartext_remote(url: str) -> bool:
+    uri = parse_uri(url)
+    if uri.secure:
+        return False
+    try:
+        return not ipaddress.ip_address(uri.host).is_loopback
+    except ValueError:
+        return True

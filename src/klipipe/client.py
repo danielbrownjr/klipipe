@@ -4,9 +4,21 @@ from collections.abc import Callable
 
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidStatus, InvalidURI
+from websockets.frames import CloseCode
 
-from .errors import ClientError
-from .protocol import console_text, decode_message, encode_request, response_result
+from .errors import ClientError, OutputError
+from .protocol import console_text, decode_message, encode_request, response_id, response_result
+
+MAX_MESSAGE_BYTES = 2**20
+
+
+def closed_error(exc: ConnectionClosed, *, may_have_sent: bool = False) -> ClientError:
+    if (exc.sent is not None and exc.sent.code == CloseCode.MESSAGE_TOO_BIG
+            and not exc.rcvd_then_sent):
+        message = f"incoming Moonraker WebSocket message exceeded {MAX_MESSAGE_BYTES} bytes"
+    else:
+        message = "Moonraker closed the WebSocket"
+    return ClientError(message, may_have_sent=may_have_sent)
 
 
 class DirectConnection(connect):
@@ -24,7 +36,8 @@ class Moonraker:
         logger.addHandler(logging.NullHandler())
         self.connection = DirectConnection(
             url, additional_headers=headers, open_timeout=connect_timeout,
-            close_timeout=1, proxy=None, logger=logger,
+            close_timeout=1, max_size=MAX_MESSAGE_BYTES, proxy=None,
+            happy_eyeballs_delay=0.25, logger=logger,
         )
         self.on_console = on_console
         self.pending: tuple[int, asyncio.Future] | None = None
@@ -55,26 +68,27 @@ class Moonraker:
         try:
             while True:
                 message = decode_message(await self.socket.recv())
-                if "method" in message:
-                    line = console_text(message)
-                    if self.show_console and line is not None:
-                        self.on_console(line)
-                    continue
-
-                # Moonraker uses numeric IDs. A different ID cannot complete our request.
-                response_id = message.get("id")
-                if type(response_id) is not int:
-                    raise ClientError("missing or invalid JSON-RPC response ID")
+                identifier = response_id(message)
                 if self.pending is not None:
                     request_id, reply = self.pending
-                    if request_id == response_id and not reply.done():
+                    if request_id == identifier and not reply.done():
                         if self.stop_console_at_reply:
                             self.show_console = False
                         reply.set_result(message)
-        except ConnectionClosed:
-            raise ClientError("Moonraker closed the WebSocket") from None
+                        continue
+                if self.show_console:
+                    line = console_text(message)
+                    if line is not None:
+                        try:
+                            self.on_console(line)
+                        except OutputError:
+                            # Recover the active RPC result before ending the session.
+                            if self.pending is None or self.pending[1].done():
+                                raise
+        except ConnectionClosed as exc:
+            raise closed_error(exc) from None
 
-    async def call(self, request_id: int, method: str, params: dict, timeout: float,
+    async def call(self, request_id: int, method: str, params: dict, timeout: float | None,
                    *, stop_console_at_reply: bool = False):
         if self.reader.done():
             self.reader.result()
@@ -87,11 +101,13 @@ class Moonraker:
         exchange = asyncio.create_task(self._exchange(request, reply))
         try:
             done, _ = await asyncio.wait((exchange,), timeout=timeout)
+            if reply.done():
+                return response_result(reply.result())
             if not done:
                 raise ClientError("Moonraker RPC timed out")
             return response_result(exchange.result())
-        except ConnectionClosed:
-            raise ClientError("Moonraker closed the WebSocket", may_have_sent=True) from None
+        except ConnectionClosed as exc:
+            raise closed_error(exc, may_have_sent=True) from None
         except ClientError as exc:
             exc.may_have_sent = True
             raise

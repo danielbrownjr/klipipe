@@ -9,10 +9,6 @@ def encode_request(request_id: int, method: str, params: dict) -> str:
     })
 
 
-def _reject_constant(value: str) -> None:
-    raise ValueError(value)
-
-
 def _unique_object(pairs: list[tuple[str, object]]) -> dict:
     result = {}
     for name, value in pairs:
@@ -26,7 +22,9 @@ def decode_message(frame: str | bytes) -> dict:
     if not isinstance(frame, str):
         raise ClientError("expected a JSON-RPC text message")
     try:
-        message = json.loads(frame, parse_constant=_reject_constant, object_pairs_hook=_unique_object)
+        # Some status broadcasts contain NaN or Infinity. Values that affect
+        # execution still need to pass the typed checks for IDs and replies.
+        message = json.loads(frame, object_pairs_hook=_unique_object)
     except (ValueError, RecursionError):
         raise ClientError("invalid JSON from Moonraker") from None
     if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
@@ -34,10 +32,24 @@ def decode_message(frame: str | bytes) -> dict:
     return message
 
 
+def response_id(message: dict) -> int | None:
+    if "method" in message:
+        if not isinstance(message["method"], str) or message.keys() & {"result", "error"}:
+            raise ClientError("invalid JSON-RPC method message from Moonraker")
+        # The peer can issue its own requests, even with the same ID as ours.
+        return None
+    identifier = message.get("id")
+    if type(identifier) is int:
+        return identifier
+    if isinstance(identifier, str):
+        return None
+    if "id" in message and identifier is None and "error" in message and "result" not in message:
+        return None  # An error that the peer could not correlate to a request.
+    raise ClientError("missing or invalid JSON-RPC response ID")
+
+
 def console_text(message: dict) -> str | None:
-    if not isinstance(message["method"], str) or message.keys() & {"id", "result", "error"}:
-        raise ClientError("invalid JSON-RPC notification from Moonraker")
-    if message["method"] != "notify_gcode_response":
+    if "id" in message or message.get("method") != "notify_gcode_response":
         return None
     params = message.get("params")
     if not isinstance(params, list) or len(params) != 1 or not isinstance(params[0], str):

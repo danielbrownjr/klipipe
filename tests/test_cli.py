@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from contextlib import asynccontextmanager
 from http import HTTPStatus
+from importlib.metadata import version
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -19,7 +20,8 @@ from .mock_moonraker import moonraker, notify, receive, reject, respond
 
 class CliTests(unittest.IsolatedAsyncioTestCase):
     @asynccontextmanager
-    async def process(self, shell, *args, stdin=asyncio.subprocess.PIPE, env=None):
+    async def process(self, shell, *args, stdin=asyncio.subprocess.PIPE,
+                      stdout=asyncio.subprocess.PIPE, env=None):
         environment = os.environ.copy()
         for key in ("MOONRAKER_API_KEY", "MOONRAKER_ACCESS_TOKEN", "BASH_ENV", "PYTHONPATH"):
             environment.pop(key, None)
@@ -27,7 +29,7 @@ class CliTests(unittest.IsolatedAsyncioTestCase):
         environment.update(env or {})
         process = await asyncio.create_subprocess_exec(
             "bash", "-c", shell, "klip-test", *args, stdin=stdin,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=environment,
+            stdout=stdout, stderr=asyncio.subprocess.PIPE, env=environment,
         )
         try:
             yield process
@@ -36,16 +38,17 @@ class CliTests(unittest.IsolatedAsyncioTestCase):
                 process.kill()
                 await process.communicate()
 
-    async def invoke(self, *args, shell='exec klip "$@"', data=None, env=None):
-        async with self.process(shell, *args, env=env) as process:
+    async def invoke(self, *args, shell='exec klip "$@"', data=None, env=None,
+                     stdout=asyncio.subprocess.PIPE):
+        async with self.process(shell, *args, env=env, stdout=stdout) as process:
             out, err = await asyncio.wait_for(process.communicate(data), 5)
-        return process.returncode, out.decode(), err.decode()
+        return process.returncode, (out or b"").decode(), err.decode()
 
     async def test_installed_help_version_and_usage(self):
         code, out, err = await self.invoke("--help")
         self.assertEqual((code, err), (0, ""))
         self.assertIn("--interactive", out)
-        self.assertEqual(await self.invoke("--version"), (0, "klip 0.1.0\n", ""))
+        self.assertEqual(await self.invoke("--version"), (0, f"klip {version('klipipe')}\n", ""))
         for args in (
             (), ("--timeout", "inf", "STATUS"), ("--connect-timeout", "0", "STATUS"),
             ("--follow", "STATUS"), ("--interactive", "--follow"),
@@ -57,6 +60,17 @@ class CliTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((code, out), (2, ""))
                 self.assertIn("error:", err)
                 self.assertNotIn("hide-me", err)
+
+    async def test_multiple_positional_arguments_never_submit(self):
+        connected = []
+
+        async def handler(socket):
+            connected.append(True)
+
+        async with moonraker(handler) as url:
+            code, out, err = await self.invoke("--url", url, "STATUS", "GET_POSITION")
+        self.assertEqual((code, out, connected), (2, "", []))
+        self.assertIn("quote one complete G-code script", err)
 
     async def test_argument_host_and_stdout_through_tee(self):
         seen = []
@@ -119,6 +133,25 @@ class CliTests(unittest.IsolatedAsyncioTestCase):
             {"type": "result", "request_id": 1, "outcome": "completed"},
         ])
 
+    async def test_unrelated_frames_preserve_outstanding_request(self):
+        async def handler(socket):
+            request = await receive(socket)
+            await socket.send('{"jsonrpc":"2.0","method":"notify_status_update","params":[NaN,Infinity,-Infinity]}')
+            await socket.send(json.dumps({
+                "jsonrpc": "2.0", "id": request["id"], "method": "agent.status",
+            }))
+            await socket.send('{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}')
+            await notify(socket, "// real broadcast")
+            await respond(socket, request)
+
+        async with moonraker(handler) as url:
+            code, out, err = await self.invoke("--url", url, "--json", "STATUS")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual([json.loads(line) for line in out.splitlines()], [
+            {"type": "console", "scope": "broadcast", "text": "// real broadcast"},
+            {"type": "result", "request_id": 1, "outcome": "completed"},
+        ])
+
     async def test_rpc_error_is_on_stderr_and_json_failure_is_correlated(self):
         async def handler(socket):
             request = await receive(socket)
@@ -171,8 +204,64 @@ class CliTests(unittest.IsolatedAsyncioTestCase):
                     code, out, err = await self.invoke("--json", "--url", url, "STATUS", env=env)
                 self.assertEqual((code, seen), (5, [value]))
                 self.assertNotIn(secret, out + err)
-                self.assertIn("[redacted]", out)
+                self.assertEqual(json.loads(out.splitlines()[0]), {
+                    "type": "console", "scope": "broadcast", "text": "echo [redacted]",
+                    "redacted": True,
+                })
                 self.assertIn("[redacted]", err)
+
+    async def test_plain_output_discloses_masked_console_text_once(self):
+        async def handler(socket):
+            request = await receive(socket)
+            await notify(socket, "untouched")
+            await notify(socket, "STATE ready")
+            await notify(socket, "STATE active")
+            await respond(socket, request)
+
+        async with moonraker(handler) as url:
+            code, out, err = await self.invoke(
+                "--url", url, "STATUS", env={"MOONRAKER_API_KEY": "STATE"},
+            )
+        self.assertEqual((code, out), (0, "untouched\n[redacted] ready\n[redacted] active\n"))
+        self.assertEqual(err.count("console text matched"), 1)
+        self.assertNotIn("STATE", err)
+
+    async def test_remote_cleartext_credentials_require_explicit_opt_in(self):
+        seen = []
+
+        async def handler(socket):
+            seen.append(socket.request.headers.get("X-Api-Key"))
+            await respond(socket, await receive(socket))
+
+        async with moonraker(handler) as url:
+            # A hostname is conservatively treated as remote, even when it resolves locally.
+            url = url.replace("127.0.0.1", "localhost")
+            env = {"MOONRAKER_API_KEY": "mock-key"}
+            code, out, err = await self.invoke("--url", url, "STATUS", env=env)
+            self.assertEqual((code, out, seen), (2, "", []))
+            self.assertIn("use wss:// for credentials", err)
+            code, out, err = await self.invoke("--url", url, "--allow-insecure-auth", "STATUS", env=env)
+        self.assertEqual((code, out, seen), (0, "", ["mock-key"]))
+        self.assertIn("sending Moonraker credentials over an unencrypted connection", err)
+        self.assertNotIn("mock-key", err)
+
+    async def test_unencodable_console_text_preserves_rpc_completion(self):
+        async def handler(socket):
+            request = await receive(socket)
+            await notify(socket, "temperature 20°")
+            await notify(socket, "unpaired surrogate: \ud800")
+            await respond(socket, request)
+
+        async with moonraker(handler) as url:
+            env = {"PYTHONIOENCODING": "ascii"}
+            code, out, err = await self.invoke("--url", url, "STATUS", env=env)
+            self.assertEqual((code, out, err), (0, "temperature 20\\xb0\nunpaired surrogate: \\ud800\n", ""))
+            code, out, err = await self.invoke("--url", url, "--json", "STATUS", env=env)
+        self.assertEqual((code, err), (0, ""))
+        events = [json.loads(line) for line in out.splitlines()]
+        self.assertEqual(events[0]["text"], "temperature 20°")
+        self.assertEqual(events[1]["text"], "unpaired surrogate: \ud800")
+        self.assertEqual(events[2]["outcome"], "completed")
 
     async def test_http_auth_failure(self):
         async def handler(socket):
@@ -336,6 +425,29 @@ class CliTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("execution outcome unknown", err)
                 self.assertNotIn("Traceback", err)
 
+    async def test_oversized_incoming_message_reports_local_limit(self):
+        async def handler(socket):
+            await receive(socket)
+            await notify(socket, "x" * (2**20 + 1))
+            await socket.wait_closed()
+
+        async with moonraker(handler) as url:
+            code, out, err = await self.invoke("--url", url, "--json", "STATUS")
+        self.assertEqual(code, 6)
+        self.assertEqual(json.loads(out)["outcome"], "unknown")
+        self.assertIn("incoming Moonraker WebSocket message exceeded 1048576 bytes", err)
+
+    async def test_peer_close_1009_is_not_the_local_receive_limit(self):
+        async def handler(socket):
+            await receive(socket)
+            await socket.close(1009, "untrusted close reason")
+
+        async with moonraker(handler) as url:
+            code, out, err = await self.invoke("--url", url, "STATUS")
+        self.assertEqual((code, out), (6, ""))
+        self.assertIn("closed the WebSocket", err)
+        self.assertNotIn("untrusted close reason", err)
+
     async def test_follow_receives_broadcast_and_sigint_closes_socket(self):
         seen = []
 
@@ -385,7 +497,7 @@ class CliTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(json.loads(out)["outcome"], "unknown")
                 self.assertIn(b"execution outcome unknown", err)
 
-    async def test_interactive_serializes_commands_and_continues_after_confirmed_error(self):
+    async def test_interactive_pipe_stops_after_confirmed_error(self):
         seen = []
 
         async def handler(socket):
@@ -393,17 +505,33 @@ class CliTests(unittest.IsolatedAsyncioTestCase):
             request = await receive(socket)
             seen.append(request["params"]["script"])
             await reject(socket, request, 400, "command failed")
-            request = await receive(socket)
-            seen.append(request["params"]["script"])
-            await notify(socket, "// position")
-            await respond(socket, request)
+            async for message in socket:
+                seen.append(json.loads(message)["params"]["script"])
 
         async with moonraker(handler) as url:
             code, out, err = await self.invoke(
                 "--url", url, "--interactive", data=b"STATUS\r\n\nGET_POSITION",
             )
-        self.assertEqual((code, out, seen), (5, "// position\n", ["STATUS", "GET_POSITION"]))
+        self.assertEqual((code, out, seen), (5, "", ["STATUS"]))
         self.assertIn("command failed", err)
+
+    async def test_interactive_pipe_serializes_successful_lines(self):
+        seen = []
+
+        async def handler(socket):
+            await respond(socket, await receive(socket), {"websocket_id": 1})
+            for _ in range(2):
+                request = await receive(socket)
+                seen.append(request["params"]["script"])
+                await respond(socket, request)
+            await socket.wait_closed()
+
+        async with moonraker(handler) as url:
+            result = await self.invoke(
+                "--url", url, "--interactive", data=b"STATUS\r\n\nGET_POSITION",
+            )
+        self.assertEqual(result, (0, "", ""))
+        self.assertEqual(seen, ["STATUS", "GET_POSITION"])
 
     async def test_interactive_stops_on_unknown_with_more_input_buffered(self):
         seen = []
@@ -428,6 +556,9 @@ class CliTests(unittest.IsolatedAsyncioTestCase):
             await notify(socket, "// idle output")
             request = await receive(socket)
             seen.append(request["params"]["script"])
+            await reject(socket, request, 400, "command failed")
+            request = await receive(socket)
+            seen.append(request["params"]["script"])
             await notify(socket, "// position")
             await respond(socket, request)
             await socket.wait_closed()
@@ -438,6 +569,9 @@ class CliTests(unittest.IsolatedAsyncioTestCase):
                 async with self.process('exec klip "$@"', "--url", url, "--interactive", stdin=slave) as process:
                     self.assertEqual(await asyncio.wait_for(process.stderr.readexactly(6), 5), b"klip> ")
                     self.assertEqual(await asyncio.wait_for(process.stdout.readline(), 5), b"// idle output\n")
+                    os.write(master, b"STATUS\n")
+                    self.assertIn(b"command failed", await asyncio.wait_for(process.stderr.readline(), 5))
+                    self.assertEqual(await asyncio.wait_for(process.stderr.readexactly(6), 5), b"klip> ")
                     os.write(master, b"GET_POSITION\n")
                     self.assertEqual(await asyncio.wait_for(process.stdout.readline(), 5), b"// position\n")
                     self.assertEqual(await asyncio.wait_for(process.stderr.readexactly(6), 5), b"klip> ")
@@ -446,7 +580,7 @@ class CliTests(unittest.IsolatedAsyncioTestCase):
         finally:
             os.close(master)
             os.close(slave)
-        self.assertEqual((process.returncode, out, err, seen), (0, b"", b"", ["GET_POSITION"]))
+        self.assertEqual((process.returncode, out, err, seen), (5, b"", b"", ["STATUS", "GET_POSITION"]))
 
     async def test_idle_interactive_disconnect_terminates_with_stdin_open(self):
         async def handler(socket):
@@ -459,19 +593,54 @@ class CliTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(process.returncode, 3)
         self.assertIn(b"closed the WebSocket", err)
 
-    async def test_closed_stdout_does_not_hang_or_replay(self):
-        seen = []
+    @staticmethod
+    @asynccontextmanager
+    async def closed_stdout():
+        read_fd, write_fd = os.pipe()
+        os.close(read_fd)
+        try:
+            yield write_fd
+        finally:
+            os.close(write_fd)
 
+    async def test_closed_stdout_keeps_inflight_rpc_outcome(self):
+        for outcome, expected, diagnostic in (
+            ("completed", 1, "execution completed, but stdout closed"),
+            ("failed", 5, "Moonraker RPC 400: definitive error"),
+            ("unknown", 6, "execution outcome unknown: Moonraker RPC timed out"),
+            ("result only", 1, "execution completed, but stdout closed"),
+        ):
+            seen = []
+
+            async def handler(socket):
+                request = await receive(socket)
+                seen.append(request["params"]["script"])
+                if outcome != "result only":
+                    await notify(socket, "// position")
+                if outcome in ("completed", "result only"):
+                    await respond(socket, request)
+                elif outcome == "failed":
+                    await reject(socket, request, 400, "definitive error")
+                async for message in socket:
+                    seen.append(json.loads(message)["params"]["script"])
+
+            args = ["--timeout", ".4"] if outcome == "unknown" else []
+            with self.subTest(outcome=outcome):
+                async with self.closed_stdout() as stdout, moonraker(handler) as url:
+                    code, out, err = await self.invoke(
+                        "--url", url, "--json", *args, "GET_POSITION", stdout=stdout,
+                    )
+                self.assertEqual((code, out, seen), (expected, "", ["GET_POSITION"]))
+                self.assertIn(diagnostic, err)
+                self.assertIn("stdout closed", err)
+                self.assertNotIn("Traceback", err)
+
+    async def test_follow_exits_on_closed_stdout_without_waiting_for_disconnect(self):
         async def handler(socket):
-            seen.append((await receive(socket))["params"]["script"])
+            await respond(socket, await receive(socket), {"websocket_id": 1})
             await notify(socket, "// position")
             await socket.wait_closed()
 
-        async with moonraker(handler) as url:
-            code, out, err = await self.invoke(
-                url,
-                shell='set -o pipefail; klip --url "$1" "GET_POSITION" | true',
-            )
-        self.assertEqual((code, out, seen), (1, "", ["GET_POSITION"]))
-        self.assertIn("execution outcome unknown: stdout closed", err)
-        self.assertNotIn("Traceback", err)
+        async with self.closed_stdout() as stdout, moonraker(handler) as url:
+            result = await self.invoke("--url", url, "--follow", stdout=stdout)
+        self.assertEqual(result, (1, "", "klip: stdout closed\n"))
