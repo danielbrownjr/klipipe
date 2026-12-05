@@ -23,3 +23,21 @@ Primary references include [Moonraker printer API](https://moonraker.readthedocs
 The protocol client and loopback mock now send Moonraker-shaped requests and route console text independently of replies. The test server interleaved unrelated console text and a response bearing a different ID. The client delivered both console broadcasts and completed on the matching OK reply. A separate case verified that a matching error carries its code and message.
 
 Host tests on Python 3.13.18 with websockets 16.0 passed both cases. No printer was contacted. I chose a single receive task so interactive mode can later display idle broadcasts without competing readers. Next, add installed Bash entry point, stream handling, configuration, and outcome reporting.
+
+## 2026-12-05 20:40 UTC — Build the Unix command interface
+
+The qualified proof of concept is commit . Added an installed  command, one-shot scripts from arguments and stdin, interactive line input, follow mode, and JSON Lines. Batch input is submitted as a single script to preserve multiline semantics. Interactive input uses Unix descriptor readiness so Ctrl-C, idle console updates, and disconnect can be handled while waiting for a line. Prompts and transport/RPC diagnostics go to stderr. Credentials are read from environment variables and transmitted in upgrade headers, with the configured secret redacted from server-controlled diagnostics and output.
+
+An installed wheel and  worked on Python 3.13.18. The two proof-of-concept tests still passed. Review of the initial design exposed two races to address before qualification. The receive task can process a later notification before the caller wakes up, so the one-shot capture now closes at receipt of the matching ID. Descriptor readiness callbacks are unregistered before waking the input coroutine so repeated readiness can safely wait for the next line. Next, run installed Bash and pseudo-terminal tests plus failure injection.
+
+## 2026-12-05 20:41 UTC — Refine the loopback failure fixtures
+
+Correction to the preceding entry. The proof-of-concept commit is `e211f50`. The installed command is `klip`, and the installation check was `klip --help`. The shell expanded those three literals while the entry was appended.
+
+The first installed test run passed 22 of 23 cases. The failing fixture assumed a recently closed loopback port would yield an immediate TCP refusal. Short raw-socket and curl checks showed that unused loopback ports in this environment can time out instead. The application correctly used its open timeout. The deterministic fixtures now test two distinct failures using temporary listeners: an open TCP connection with no upgrade reply, and a peer that closes after reading the upgrade request. Added loopback TLS trust and custom-path coverage with a disposable certificate, and expanded the in-flight interruption test to SIGINT and SIGTERM. Next, rebuild, rerun, and qualify the wheel across the supported Python versions available here.
+
+## 2026-12-05 20:45 UTC — Qualify the installed prototype
+
+The CLI now covers shell arguments, echo and file input, tee, host/port selection, TLS URLs, terminal interaction, and follow mode. Structured results convey the request outcome separately from console broadcasts. I used explicit task deadlines to keep signal cancellation independent of timeout handling across the Python 3.10 floor and newer interpreters.
+
+Built an sdist and a platform-independent wheel using the installed build backend. All 26 tests passed from the wheel on Linux x86-64 with CPython 3.10.22, 3.11.18, 3.12.16, 3.13.18, and 3.14.4 with websockets 16.0. Rebuilt websockets from its source distribution with `BUILD_EXTENSION=no`, confirmed its C speedups module was absent, and passed all 26 tests again on Python 3.14.4. The certificate test exercised explicit trust and default rejection with OpenSSL 3.5.5. These are loopback and packaging results. Linux ARM and macOS are pending platform checks. Next, commit the prototype, record qualification, and verify a clean source-distribution install.

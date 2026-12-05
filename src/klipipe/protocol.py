@@ -13,11 +13,20 @@ def _reject_constant(value: str) -> None:
     raise ValueError(value)
 
 
+def _unique_object(pairs: list[tuple[str, object]]) -> dict:
+    result = {}
+    for name, value in pairs:
+        if name in result:
+            raise ValueError("duplicate member")
+        result[name] = value
+    return result
+
+
 def decode_message(frame: str | bytes) -> dict:
     if not isinstance(frame, str):
         raise ClientError("expected a JSON-RPC text message")
     try:
-        message = json.loads(frame, parse_constant=_reject_constant)
+        message = json.loads(frame, parse_constant=_reject_constant, object_pairs_hook=_unique_object)
     except (ValueError, RecursionError):
         raise ClientError("invalid JSON from Moonraker") from None
     if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":

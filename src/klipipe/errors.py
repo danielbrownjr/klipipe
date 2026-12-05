@@ -1,9 +1,10 @@
 class ClientError(Exception):
     """A transport or protocol failure with a safe diagnostic."""
 
-    def __init__(self, message: str, *, exit_code: int = 3):
+    def __init__(self, message: str, *, exit_code: int = 3, may_have_sent: bool = False):
         super().__init__(message)
         self.exit_code = exit_code
+        self.may_have_sent = may_have_sent
 
 
 class RpcError(Exception):
@@ -23,6 +24,6 @@ class RpcError(Exception):
     def execution_unknown(self) -> bool:
         # Moonraker uses these errors when handing a request off to Klipper.
         # "Host not connected" is emitted before a write can occur.
-        return self.code >= 500 and (self.code, str(self)) != (
-            503, "Klippy Host not connected"
-        )
+        if (self.code, str(self)) == (503, "Klippy Host not connected"):
+            return False
+        return self.code >= 500 or self.code == -32603 or -32099 <= self.code <= -32000
