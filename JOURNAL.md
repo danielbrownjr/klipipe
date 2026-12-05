@@ -147,3 +147,50 @@ The executable integration harness passed against a fresh archive of `d0249ec`. 
 Updated the public contract for strict UTF-8, OS argument limits, literal-loopback cleartext credentials, separate RPC and output deadlines, and useful distinctions between an RPC result and machine state. A specific authorization or offline rejection can carry `dispatch: rejected` in JSON. General definitive failures retain their exit codes and may have partial effects. The committed runner is explicitly scoped to an isolated simulator with pinned dependencies and passes Bash syntax and ShellCheck. The cleartext override warning gets a bounded stderr delivery attempt before opening the connection.
 
 All eight dedicated backpressure tests have passed together in a disposable installed snapshot. Implementation and tests are ready for an exact Git archive build. Stage only sprint changes. The existing ignore rule and ZIPs remain outside the commit. Next run native, emulated ARM, and pinned real-process checks on the committed candidate.
+
+
+## 2026-12-05T22:35:20Z — Verify native and simulator gates, investigate ARM errors
+
+Exact implementation commit `94fd87b` passed all 60 installed tests on Linux x86-64 CPython 3.10.22, 3.11.18, 3.12.16, 3.13.18 and 3.14.4. The pure-Python websockets 16.0 wheel also passed 60. A fresh install from the source distribution passed all 60, dependency checks, and Bash version/help. The sdist contains the runner and all three integration manifests. Build tools were build 1.3.0, packaging 26.4, setuptools 82.0.1 and wheel 0.46.3.
+
+The committed runner passed against the exact implementation. The software fixture reproduced continued scripts after unknown and error-formatted console text, possible partial effects on a definitive 400, JSON pre-dispatch rejection for verified offline and auth cases, and unknown outcome after an in-flight backend loss. The ordinary shutdown command waited 2.796 seconds. The separate upstream stop replied in 0.004 seconds, and a script waiting in M400 returned OK with the simulator in shutdown. An additional real-process probe kept a 4,096-byte pipe unread. Matching success remained known and exited 1 after the output drain at 1.531 seconds. A 0.2-second RPC deadline exited 6 at 1.624 seconds after the separate drain. Both commands were sent once and a passive peer saw the marker.
+
+Both ARM guests installed v0.3.0 and began the suite. Initial output includes descriptor test errors in both guests and a merged-stderr interrupt error on ARM64. Do not count those matrices as passed. The isolated runner is collecting tracebacks and separating test assumptions from product behavior. The intended Drive folder and its Projects parent have been verified through the specified personal connection. Draft the report while ARM triage runs.
+
+
+## 2026-12-05T22:38:17Z — Narrow the ARM qualification failure
+
+The first parallel exact ARM runs finished red. Both timed out waiting for a readable descriptor in the inherited-flags cases. ARM64 also timed out waiting for the merged-pipe test to become readable. ARMv7 recorded a cleartext-fixture child signal 11 after the synthetic key had already been received. Targeted replays with the same installed wheels and original five-second guard passed both stream methods on each guest. This suggests a load or emulation sensitivity but does not explain the signal or qualify the full suites. Run the exact suite serially and keep failed-run evidence.
+
+A supplemental rerun of Sprint 2 upstream gates on the exact candidate also passed. All 180 immediate markers arrived before their replies across 60 scripts. The scheduled marker arrived 250.5 ms after its reply. The long dwell completed in 31.91 seconds and the short explicit deadline returned unknown without replay. The Basic Memory fallback search did not locate the four canonical notes. The dedicated Mem tools were absent. Continue using the explicit assignment and the available repository guidance.
+
+
+## 2026-12-05T22:40:17Z — Preserve exact serial ARM evidence
+
+The ARMv7 serial run has passed all eight backpressure methods, including the four pipe and PTY flag combinations, and continues with the full suite. The isolated cleartext fixture also passed separately. The first signal-11 run produced no core and the failing assertion did not retain child stderr. Its cause remains unassigned. The serial runner enables Python faulthandler for evidence while leaving the exact wheel, test files, and timeout guard unchanged.
+
+The exact installed keepalive comparison finished. Under the same loopback probe, both packages exited 3 after about 41.2 seconds. The exact candidate correctly attributed its own Close 1011 to a keepalive ping timeout. The report draft is local, and the requested Drive folder has no file with its prospective name. Complete the serial verification before uploading the report.
+
+
+## 2026-12-05T22:41:34Z — Complete the serial ARMv7 run
+
+The exact ARMv7 suite passed all 60 tests in 171.339 seconds with its original checks and timing guards. The cleartext test and the descriptor cases that failed in the parallel run all passed. This is a successful serial result on emulated userspace. The initial signal-11 and timeout evidence remains part of the qualification history, and the signal's cause is still undetermined. The ARM64 serial run has started and has passed its early backlog and peer-closure tests. Keep the report local until that run stops.
+
+
+## 2026-12-05T22:44:13Z — Monitor the remaining ARM64 gate
+
+The serial ARM64 suite has passed the eight backpressure methods, the inherited descriptor-flag cases, and the merged-stream signal case that failed in the parallel run. The cleartext, interactive, and ordinary timeout checks have also passed. The TLS test is in progress and the final count has not posted. The report and local changeset remain staged for completion only after the result. The pre-existing ZIPs and ignore edit remain separate.
+
+
+## 2026-12-05T22:44:50Z — Close serial ARM verification and prepare the report for delivery
+
+The unchanged exact ARM64 suite passed 60 of 60 in 179.552 seconds, with zero skips, as did ARMv7 in its preceding serial run. Both used CPython 3.13.18, PRoot 5.4.0, QEMU 10.2.1, pure-Python websockets 16.0, and OpenSSL 3.0.22. Faulthandler was enabled in the serial environment. The report includes both initial failed parallel runs, the full serial results, and the remaining limitations. No native ARM or macOS execution is claimed.
+
+The sanitized report is ready for upload to the verified Projects / Klipipe folder. The preceding entry's staging language described report preparation. No report was Git-staged or uploaded while the ARM64 gate was pending.
+
+
+## 2026-12-05T22:45:27Z — Verify report delivery and close Sprint 3
+
+The sanitized Markdown report was filed in Projects / Klipipe through the specified Techbenders personal connection. Readback confirmed its Drive ID `1DC3fi2mTUUhrk10OqFDcaiTOaj4wTAR_`, Markdown MIME type, and requested parent folder. The checksum and 8,688-byte size matched the local file.
+
+The follow-up recommendation is to qualify a second upstream pair and native targets, then explore separate machine-state queries for stronger automation evidence. The serial ARM acceptance and first-run failures remain recorded independently. No code or tests changed after the exact candidate was qualified. Close this iteration with the report and journal commit and leave unrelated packaging files outside it.
