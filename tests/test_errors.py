@@ -1,6 +1,32 @@
 import unittest
 
+from websockets.exceptions import ConnectionClosedError
+from websockets.frames import Close, CloseCode
+
+from klipipe.client import closed_error
 from klipipe.errors import RpcError
+
+
+class CloseErrorTests(unittest.TestCase):
+    def test_uses_direction_to_identify_a_local_keepalive_timeout(self):
+        keepalive = Close(CloseCode.INTERNAL_ERROR, "keepalive ping timeout")
+        peer = Close(CloseCode.INTERNAL_ERROR, "peer text that should never be printed")
+        local_errors = (
+            ConnectionClosedError(None, keepalive, None),
+            ConnectionClosedError(peer, keepalive, False),
+        )
+        for error in local_errors:
+            result = closed_error(error, may_have_sent=True)
+            self.assertTrue(result.may_have_sent)
+            self.assertEqual(str(result), "client closed the Moonraker WebSocket after a keepalive ping timeout")
+        self.assertEqual(
+            str(closed_error(ConnectionClosedError(keepalive, keepalive, True))),
+            "Moonraker peer closed the WebSocket",
+        )
+
+    def test_unframed_transport_loss_does_not_assign_blame(self):
+        result = closed_error(ConnectionClosedError(None, None, None))
+        self.assertEqual(str(result), "Moonraker WebSocket connection ended without a close frame")
 
 
 class RpcErrorTests(unittest.TestCase):
@@ -14,7 +40,9 @@ class RpcErrorTests(unittest.TestCase):
         )
         for code, message, expected in cases:
             with self.subTest(code=code, message=message):
-                self.assertEqual(RpcError(code, message).unauthorized, expected)
+                error = RpcError(code, message)
+                self.assertEqual(error.unauthorized, expected)
+                self.assertEqual(error.rejected_before_dispatch, expected)
 
     def test_distinguishes_pre_dispatch_rejection_from_lost_klipper_link(self):
         cases = (
@@ -27,7 +55,9 @@ class RpcErrorTests(unittest.TestCase):
         )
         for code, message, expected in cases:
             with self.subTest(code=code, message=message):
-                self.assertEqual(RpcError(code, message).execution_unknown, expected)
+                error = RpcError(code, message)
+                self.assertEqual(error.execution_unknown, expected)
+                self.assertEqual(error.rejected_before_dispatch, message == "Klippy Host not connected")
 
     def test_internal_and_server_error_code_boundaries(self):
         cases = (

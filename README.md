@@ -30,15 +30,15 @@ klip --follow
 klip --interactive
 ```
 
-In one-shot mode, pass one quoted argument containing the entire script. Use newlines within that argument to separate commands, or provide the script through redirected stdin. With no arguments, `klip` reads redirected stdin through EOF and submits the entire input as one script. Follow mode prints future console broadcasts until interrupted or disconnected.
+In one-shot mode, pass one quoted UTF-8 argument containing the entire script. Use newlines to separate commands. For larger scripts, use file redirection or a pipe to avoid the operating system's argument-size limit. With no arguments, `klip` reads redirected stdin through EOF, validates the whole script as UTF-8, and sends it in a single RPC. The script still needs to fit in memory and within the server's WebSocket limits. Follow mode prints future console broadcasts until interrupted or disconnected.
 
-Interactive mode submits one non-blank line at a time. A terminal session continues after an ordinary command error and retains exit status 5 if it then ends normally. Redirected interactive input stops on the first error. Ctrl-D exits an interactive terminal session. Ctrl-C closes the local connection in either persistent mode.
+Interactive mode validates and submits one non-blank UTF-8 line at a time. An invalid line stops the session and leaves later lines unsent. Earlier lines can already have run. A terminal session continues after an ordinary command error and retains exit status 5 if it then ends normally. Redirected interactive input stops on the first error. Ctrl-D exits an interactive terminal session. Ctrl-C closes the local connection in either persistent mode.
 
 `--connect-timeout` bounds the upgrade and defaults to five seconds. The initial authorization probe in follow and interactive modes has its own five-second deadline. G-code requests wait for a result by default, including long-running commands. Use `--timeout SECONDS` to bound a script's RPC, including its send. A timeout, lost reply, or interrupt can leave G-code running on the server. The client sends each request at most once.
 
 ### Authentication and TLS
 
-Connections trusted by Moonraker can open without credentials. For protected connections, set either `MOONRAKER_API_KEY` or `MOONRAKER_ACCESS_TOKEN` in the process environment. The client sends an existing API key in `X-Api-Key` or an existing Moonraker JWT in `Authorization: Bearer`. Credentials require `wss://` or a literal loopback IP such as `127.0.0.1` or `::1`. For a deliberate cleartext exception, pass `--allow-insecure-auth`. It prints a warning to stderr before the connection. An explicit URL also supports proxy path prefixes.
+Connections trusted by Moonraker can open without credentials. For protected connections, set either `MOONRAKER_API_KEY` or `MOONRAKER_ACCESS_TOKEN` in the process environment. The client sends an existing API key in `X-Api-Key` or an existing Moonraker JWT in `Authorization: Bearer`. Credentials require `wss://` or a literal loopback IP such as `127.0.0.1` or `::1`. The loopback exception sends credentials in cleartext to a local listener. Hostnames, including `localhost`, require TLS or an explicit `--allow-insecure-auth` override. The override attempts to print a warning on stderr before connecting. An explicit URL also supports proxy path prefixes.
 
 ```bash
 read -rs -p 'Moonraker API key: ' MOONRAKER_API_KEY
@@ -54,7 +54,9 @@ TLS certificates use Python's normal trust store and hostname verification. To u
 
 By default, stdout carries console notification text. Characters that the selected stdout encoding cannot represent are escaped. CLI diagnostics and interactive prompts go to stderr. Console messages are broadcasts from the printer and can include other clients' output. One-shot mode displays broadcasts received up to the matching RPC reply. Use follow mode for messages emitted later.
 
-Use `--json` for newline-delimited JSON events on stdout. A console event has scope `broadcast` and no request identifier. A result event has the local JSON-RPC request ID and outcome. Result events can include a `message` and `rpc_code`. An outcome of `completed` means Moonraker replied with `"ok"`. A pre-submission connection failure is reported through stderr and exit status. Follow mode emits console events only.
+Use `--json` for newline-delimited JSON events on stdout. A console event has scope `broadcast` and no request identifier. A result event has the local JSON-RPC request ID and outcome. RPC errors use the peer's message with credential masking and store the code separately in `rpc_code`. A failed result includes `"dispatch": "rejected"` when Moonraker explicitly rejected it before sending it to Klipper. Without that field, a failure can have partial effects. A pre-submission connection failure is reported through stderr and exit status. Follow mode emits console events only.
+
+An outcome of `completed` means Moonraker replied with `"ok"`. Klipper can emit an unknown-command or error-formatted message and then continue with the next line. An OK reply can also coincide with printer shutdown. Scripts use the ordinary G-code queue, which can delay a shutdown command behind work already in progress. Klipipe has no dedicated emergency-stop function. [Moonraker printer API](https://moonraker.readthedocs.io/en/latest/external_api/printer/)
 
 Console text that matches the configured credential is masked. JSON console events mark that substitution with `"redacted": true`. Text mode prints a notice to stderr on the first substitution.
 
@@ -74,7 +76,7 @@ Console text that matches the configured credential is masked. JSON console even
 | 6 | Execution outcome unknown. Check printer state before deciding whether to issue the command again |
 | 130 / 143 | Interrupted by SIGINT / SIGTERM. An in-flight request can have an unknown outcome |
 
-If stdout fails during a submitted request, the client continues waiting for that request's result. A definitive error, authentication failure, or unknown outcome retains its exit status and diagnostic. Use an explicit deadline for unattended scripts that need a bounded wait.
+Stdout and stderr are buffered independently so a blocked downstream reader cannot freeze RPC reception, deadlines, or signals. If stdout fails during a submitted request, the client continues waiting for that request's result. On an RPC result or session exit, the CLI gives queued output a bounded drain attempt. This is separate from the RPC deadline. A stalled or overflowing output stream can lose data, including the last JSON record. A confirmed completion with failed stdout exits 1. RPC errors and unknown outcomes keep their usual exit status, even when stderr cannot deliver the diagnostic.
 
 ## Run the qualification suite
 
@@ -84,6 +86,6 @@ From the checkout, activate the same environment used to install `klip` and run:
 python -m unittest discover -v
 ```
 
-Tests launch an installed command from Bash and use ephemeral loopback listeners and a pseudo-terminal. The TLS case also uses the `openssl` command to generate a disposable certificate. It is skipped when that tool is unavailable. See the [architecture](docs/ARCHITECTURE.md), [Sprint 2 qualification](docs/SPRINT-2-QUALIFICATION.md), and [engineering journal](JOURNAL.md).
+Tests launch an installed command from Bash and use ephemeral loopback listeners and a pseudo-terminal. The TLS case also uses the `openssl` command to generate a disposable certificate. It is skipped when that tool is unavailable. Run the executable [upstream simulation](docs/UPSTREAM-SIMULATION.md) for pinned Moonraker and software MCU checks. See the [architecture](docs/ARCHITECTURE.md) and [engineering journal](JOURNAL.md) for protocol limits and decisions.
 
 Original project code is available under [AGPL-3.0-only](LICENSE).

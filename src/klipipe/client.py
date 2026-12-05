@@ -6,18 +6,25 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidStatus, InvalidURI
 from websockets.frames import CloseCode
 
-from .errors import ClientError, OutputError
+from .errors import ClientError
 from .protocol import console_text, decode_message, encode_request, response_id, response_result
 
 MAX_MESSAGE_BYTES = 2**20
 
 
 def closed_error(exc: ConnectionClosed, *, may_have_sent: bool = False) -> ClientError:
-    if (exc.sent is not None and exc.sent.code == CloseCode.MESSAGE_TOO_BIG
-            and not exc.rcvd_then_sent):
-        message = f"incoming Moonraker WebSocket message exceeded {MAX_MESSAGE_BYTES} bytes"
+    if exc.sent is not None and not exc.rcvd_then_sent:
+        if exc.sent.code == CloseCode.MESSAGE_TOO_BIG:
+            message = f"incoming Moonraker WebSocket message exceeded {MAX_MESSAGE_BYTES} bytes"
+        elif (exc.sent.code == CloseCode.INTERNAL_ERROR
+              and exc.sent.reason == "keepalive ping timeout"):
+            message = "client closed the Moonraker WebSocket after a keepalive ping timeout"
+        else:
+            message = f"client closed the Moonraker WebSocket (code {int(exc.sent.code)})"
+    elif exc.rcvd is not None:
+        message = "Moonraker peer closed the WebSocket"
     else:
-        message = "Moonraker closed the WebSocket"
+        message = "Moonraker WebSocket connection ended without a close frame"
     return ClientError(message, may_have_sent=may_have_sent)
 
 
@@ -79,12 +86,7 @@ class Moonraker:
                 if self.show_console:
                     line = console_text(message)
                     if line is not None:
-                        try:
-                            self.on_console(line)
-                        except OutputError:
-                            # Recover the active RPC result before ending the session.
-                            if self.pending is None or self.pending[1].done():
-                                raise
+                        self.on_console(line)
         except ConnectionClosed as exc:
             raise closed_error(exc) from None
 

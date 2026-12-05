@@ -1,4 +1,5 @@
 import asyncio
+import errno
 import socket
 import unittest
 from unittest.mock import patch
@@ -11,21 +12,12 @@ from .mock_moonraker import moonraker, notify, receive, reject, respond
 
 
 class ClientTests(unittest.IsolatedAsyncioTestCase):
-    @unittest.skipUnless(socket.has_ipv6, "requires IPv6 socket support")
-    async def test_stalled_ipv6_does_not_prevent_ipv4_connection(self):
+    async def test_ipv4_fallback_when_ipv6_stalls_or_is_unavailable(self):
         loop = asyncio.get_running_loop()
-        original_connect = loop.sock_connect
-        attempts = []
+        original_connect = loop._connect_sock
 
         async def handler(peer):
             await respond(peer, await receive(peer))
-
-        async def connect(sock, address):
-            attempts.append(sock.family)
-            if sock.family == socket.AF_INET6:
-                await asyncio.Future()
-            else:
-                await original_connect(sock, address)
 
         async with moonraker(handler) as url:
             port = urlsplit(url).port
@@ -33,14 +25,28 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
                 (socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("::1", port, 0, 0)),
                 (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("127.0.0.1", port)),
             ]
-            with patch.object(loop, "getaddrinfo", return_value=addresses), patch.object(
-                loop, "sock_connect", side_effect=connect,
-            ):
-                url = f"ws://mock.invalid:{port}/websocket"
-                async with Moonraker(url, {}, 2, lambda _: None) as client:
-                    result = await client.call(1, "printer.gcode.script", {"script": "STATUS"}, 2)
-        self.assertEqual(result, "ok")
-        self.assertEqual(attempts, [socket.AF_INET6, socket.AF_INET])
+            url = f"ws://mock.invalid:{port}/websocket"
+            for ipv6_outcome in ("stall", "unavailable"):
+                attempts = []
+
+                async def connect(exceptions, addr_info, local_addr_infos=None):
+                    family = addr_info[0]
+                    attempts.append(family)
+                    if family == socket.AF_INET6:
+                        if ipv6_outcome == "unavailable":
+                            raise OSError(errno.EAFNOSUPPORT, "IPv6 unavailable")
+                        await asyncio.Future()  # The IPv4 winner cancels the stalled attempt.
+                    return await original_connect(exceptions, addr_info, local_addr_infos)
+
+                # Inject before socket creation. The host can report IPv6 support
+                # even when the current environment cannot create an IPv6 socket.
+                with self.subTest(ipv6_outcome=ipv6_outcome), patch.object(
+                    loop, "getaddrinfo", return_value=addresses,
+                ), patch.object(loop, "_connect_sock", side_effect=connect):
+                    async with Moonraker(url, {}, 2, lambda _: None) as client:
+                        result = await client.call(1, "printer.gcode.script", {"script": "STATUS"}, 2)
+                    self.assertEqual(result, "ok")
+                    self.assertEqual(attempts, [socket.AF_INET6, socket.AF_INET])
 
     async def test_console_and_id_correlated_completion(self):
         seen = []

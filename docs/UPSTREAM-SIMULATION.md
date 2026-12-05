@@ -2,6 +2,16 @@
 
 This Linux x86-64 fixture runs real Moonraker, real Klippy, and Klipper's Linux-process MCU. It uses only a private pseudo-terminal and a printer configuration with no axes, heaters, or GPIO. The network namespace contains only loopback. Use a disposable workspace and stop if that isolation check fails. [Klipper Linux-process MCU](https://www.klipper3d.org/RPi_microcontroller.html)
 
+## Run the committed qualification
+
+From the Git checkout, with the preparation tools listed below installed:
+
+```bash
+tests/integration/run-upstream.sh HEAD
+```
+
+The launcher installs the requested Git revision into a disposable workspace using the version-pinned manifests in `tests/integration/`. It checks isolation before starting the software MCU and asserts console ordering, long operation deadlines, authorization, backend loss, partial script effects, and simulated shutdown behavior. For the Sprint 2 baseline use `tests/integration/run-upstream.sh --baseline d0249ec`. To reuse existing disposable source checkouts, set `KLIPIPE_KLIPPER_SOURCE` and `KLIPIPE_MOONRAKER_SOURCE`. The launcher still verifies the selected upstream commits. The manual procedure below reproduces the timing experiments.
+
 ## Prepare the workspace
 
 Use Git, rootless Bubblewrap, iproute2, GCC, make, libffi development headers, and uv with Python 3.12. The qualification used CPython 3.12.16, Tornado 6.5.8, and websockets 16.0. The interpreter must be available within the sandbox. These commands provision uv's managed Python inside the disposable workspace.

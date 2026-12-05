@@ -72,6 +72,58 @@ class CliTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((code, out, connected), (2, "", []))
         self.assertIn("quote one complete G-code script", err)
 
+    async def test_closed_stdin_is_checked_before_opening_a_connection(self):
+        seen = []
+
+        async def handler(socket):
+            request = await receive(socket)
+            seen.append(request["method"])
+            result = {"websocket_id": 1} if request["method"] == "server.websocket.id" else "ok"
+            await respond(socket, request, result)
+
+        shell = 'exec klip "$@" <&-'
+        async with moonraker(handler) as url:
+            for args in ([], ["--interactive"]):
+                with self.subTest(args=args):
+                    result = await self.invoke("--url", url, *args, shell=shell)
+                    self.assertEqual(result, (1, "", "klip: stdin is closed\n"))
+                    self.assertEqual(seen, [])
+            self.assertEqual(await self.invoke("--url", url, "STATUS", shell=shell), (0, "", ""))
+            code, _, err = await self.invoke("--url", url, "--follow", shell=shell)
+        self.assertEqual(code, 3)
+        self.assertIn("peer closed the WebSocket", err)
+        self.assertEqual(seen, ["printer.gcode.script", "server.websocket.id"])
+
+    async def test_invalid_utf8_in_one_shot_input_is_rejected_before_connect(self):
+        connected = []
+
+        async def handler(socket):
+            connected.append(True)
+            await respond(socket, await receive(socket))
+
+        async with moonraker(handler) as url:
+            for args, data in (([], b"STATUS\nBAD \xff\n"), ([b"STATUS \xff"], None)):
+                with self.subTest(args=args):
+                    result = await self.invoke("--url", url, *args, data=data)
+                    self.assertEqual(result, (1, "", "klip: G-code input is not valid UTF-8\n"))
+        self.assertEqual(connected, [])
+
+    async def test_interactive_stops_at_first_invalid_utf8_line(self):
+        scripts = []
+
+        async def handler(socket):
+            await respond(socket, await receive(socket), {"websocket_id": 1})
+            async for frame in socket:
+                request = json.loads(frame)
+                scripts.append(request["params"]["script"])
+                await respond(socket, request)
+
+        data = "RESPOND MSG=é\n".encode() + b"BAD \xff\nSTATUS\n"
+        async with moonraker(handler) as url:
+            result = await self.invoke("--url", url, "--interactive", data=data)
+        self.assertEqual(result, (1, "", "klip: interactive input is not valid UTF-8\n"))
+        self.assertEqual(scripts, ["RESPOND MSG=é"])
+
     async def test_argument_host_and_stdout_through_tee(self):
         seen = []
 
@@ -182,7 +234,11 @@ class CliTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(message=message):
                 async with moonraker(handler) as url:
                     code, out, err = await self.invoke("--json", "--url", url, "STATUS")
-                self.assertEqual((code, json.loads(out)["outcome"]), expected)
+                event = json.loads(out)
+                self.assertEqual((code, event["outcome"]), expected)
+                self.assertEqual(event["message"], message)
+                self.assertEqual(event["rpc_code"], 503)
+                self.assertEqual(event.get("dispatch"), "rejected" if code == 5 else None)
                 self.assertIn(message, err)
 
     async def test_auth_headers_and_redaction(self):
@@ -643,4 +699,4 @@ class CliTests(unittest.IsolatedAsyncioTestCase):
 
         async with self.closed_stdout() as stdout, moonraker(handler) as url:
             result = await self.invoke("--url", url, "--follow", stdout=stdout)
-        self.assertEqual(result, (1, "", "klip: stdout closed\n"))
+        self.assertEqual(result, (1, "", "klip: stdout closed; output may be incomplete\n"))

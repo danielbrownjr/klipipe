@@ -107,3 +107,43 @@ Reviewed the sanitized report for the supplied findings, exact candidate, execut
 The sanitized Markdown report uploaded to the specified Klipipe Google Drive folder through the connected personal account. Metadata readback confirmed the file and parent, and a raw readback was byte-for-byte identical to the 8,671-byte local report. The Drive file ID is `13h2S2e_keWQV7fNM2JijE8Jig11v2GS4`.
 
 The current Sara mode, GSO, Engineering Operations, and Engineering Continuity notes could not be retrieved through the available Mem tools. Work followed the supplied repository and host boundaries. The earlier ZIP remains untracked. The follow-up is to design bounded stdout buffering and then qualify native ARM and macOS. This sprint stops at local implementation, verification, and report delivery.
+
+
+## 2026-12-05T22:23:53Z — Open development sprint 3
+
+The live checkout is Hephaestus, branch main at documentation commit `d0249ec`, with implementation commit `ca420e5` immediately before it and no configured remote. The working tree already has a ZIP rule in `.gitignore`, two untracked ZIPs, and the ignored Sprint 2 ZIP. Those are outside this iteration and will be preserved. Python 3.14.4 is available.
+
+The review points to a live unread pipe blocking the asyncio loop, a difference between RPC completion and machine behavior, and local-input validation gaps. First reproduce the baseline behaviors and inspect the upstream transport and command semantics. Verification will use loopback mocks, disposable environments, and an isolated software MCU where practical. No physical equipment or documentation repository is in scope.
+
+
+## 2026-12-05T22:26:46Z — Choose bounded output and explicit input semantics
+
+The exact 0.2.0 loopback baseline stayed blocked for over 1.4 seconds with an unread pipe after a one-second deadline, SIGINT, SIGTERM, and peer closure in follow mode. Closing stdin produced a traceback. An interactive launch first sent its read-only authorization probe. An invalid UTF-8 byte was forwarded as U+DCFF in a one-shot script, while interactive input executed the preceding valid line and rejected the invalid one. A peer that withheld Pong observed the local client send Close 1011 at about 40 seconds. The CLI incorrectly described that as peer closure. The IPv6 test also reproduced the review failure under a forced unsupported address family even though the RPC completed over IPv4.
+
+Choose bounded asynchronous delivery of stdout and diagnostics. A dedicated raw-write worker per stream avoids changing inherited open-file-description flags, keeps asyncio deadlines and signals runnable, and avoids a blocked Python buffered file lock at interpreter exit. A bounded queue and a bounded final drain make possible console-output loss explicit while the WebSocket continues to receive any outstanding result. A worker already blocked in a kernel write can remain blocked until CLI exit. Do not join it on the event loop. Also validate input before connecting where possible, require UTF-8, distinguish locally initiated keepalive closure, and keep RPC messages and codes separate in JSON. Certify rejection-before-dispatch only where upstream evidence is explicit. Avoid classifying command success with global console text.
+
+The private software simulator confirmed that ordinary queued shutdown differed in timing from the dedicated upstream stop interface. Keep Klipipe a normal G-code client and document both the queue and the limited meaning of an RPC result. Next implement the stream and input changes, then run targeted loopback regressions.
+
+## 2026-12-05T22:29:11Z — Implement the first stream candidate
+
+Stdout and stderr now each have a raw descriptor writer, with 4 MiB and 1,024 records of pending data per stream, a one-second normal drain, and a shorter signal drain. The receive task remains independent. Output failure while a request is active does not cancel that RPC. An intentional terminal drain may lose queued data if a consumer stops reading. This is reported separately from the RPC result. The design preserves descriptor flags, including when stdout and stderr share a pipe.
+
+The first installed candidate passed seven focused backpressure tests on CPython 3.14.4 and websockets 16.0. They include deadline, signals, merged streams, follow closure, exact RPC completion with stalled presentation, and blocking flags on inherited pipes and PTYs. The installed baseline keepalive probe sent Ping around 20 s and its own Close 1011 around 40 s, then printed the old peer-attributed diagnostic at 41.159 s. The IPv6 regression passed with unsupported IPv6 socket construction across CPython 3.10 through 3.14.
+
+The software simulator distinguished two shutdown phases. In the confirmed case, an active script returned OK after its M400 wait was interrupted, while the machine state was shutdown. Stopping earlier in the example script produced an RPC error. This empirically rules out treating a bare OK as a machine-state check. Next add input and schema regressions and test the integrated candidate.
+
+
+## 2026-12-05T22:31:07Z — Verify the first full candidate and upstream baseline harness
+
+The first wheel snapshot passed 59 installed tests on CPython 3.14.4 in 16.454 seconds. The subsequently added eighth output test passed separately by filling an unread follow pipe with valid notification frames and observing the buffer-limit exit. Independent checks confirmed closed stdin is rejected without opening a connection, invalid one-shot stdin and argv never submit, and interactive UTF-8 validation stops before the invalid line after earlier accepted input.
+
+The candidate's real default keepalive loopback probe withheld Pong. It observed Ping at 20.109 seconds and locally initiated code 1011 at 40.127 seconds. The process exited 3 at 41.164 seconds and correctly identified a client keepalive timeout. The one-second output drain is separate from the RPC deadline. Consequently the user can see a timeout diagnostic while the process still makes a bounded delivery attempt, or receive only the exit status if diagnostics are also unavailable.
+
+The executable integration harness passed against a fresh archive of `d0249ec`. It reproduced continued execution after an unknown command and after error-formatted text, partial effects before a definitive RPC error, and post-stop RPC OK with concurrent machine shutdown. Its initial dependency installation exposed a missing build-time packaging pin. Adding that pin made the standalone runner pass. The integration process used CPython 3.12.16, GCC 15.2.0, Bubblewrap 0.11.1, uv 0.13.6, websockets 16.0 and Tornado 6.5.8. Next update the documented contract, review the code and harness, then commit and qualify the exact candidate.
+
+
+## 2026-12-05T22:33:03Z — Freeze the v0.3.0 implementation for exact qualification
+
+Updated the public contract for strict UTF-8, OS argument limits, literal-loopback cleartext credentials, separate RPC and output deadlines, and useful distinctions between an RPC result and machine state. A specific authorization or offline rejection can carry `dispatch: rejected` in JSON. General definitive failures retain their exit codes and may have partial effects. The committed runner is explicitly scoped to an isolated simulator with pinned dependencies and passes Bash syntax and ShellCheck. The cleartext override warning gets a bounded stderr delivery attempt before opening the connection.
+
+All eight dedicated backpressure tests have passed together in a disposable installed snapshot. Implementation and tests are ready for an exact Git archive build. Stage only sprint changes. The existing ignore rule and ZIPs remain outside the commit. Next run native, emulated ARM, and pinned real-process checks on the committed candidate.

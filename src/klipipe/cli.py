@@ -9,47 +9,52 @@ from importlib.metadata import version
 
 from .client import Moonraker
 from .config import auth_headers, endpoint, is_cleartext_remote, positive_timeout
-from .errors import ClientError, OutputError, RpcError
+from .errors import ClientError, RpcError
+from .streams import DRAIN_TIMEOUT, INTERRUPT_DRAIN_TIMEOUT, StreamWriter
 
 PROBE_TIMEOUT = 5.0
+
+
+class InputError(ClientError):
+    def __init__(self, message: str):
+        super().__init__(message, exit_code=1)
 
 
 class Output:
     def __init__(self, as_json: bool, secret: str):
         self.as_json = as_json
         self.secret = secret
-        self.broken_pipe = False
-        self.failure: OutputError | None = None
+        self.stdout = StreamWriter(sys.stdout, "stdout")
+        self.stderr = StreamWriter(sys.stderr, "stderr")
+        self.reported_failure = False
         self.reported_redaction = False
+
+    @property
+    def failure(self):
+        return self.stdout.error
+
+    def close(self) -> None:
+        self.stdout.close()
+        self.stderr.close()
 
     def redact(self, text: str) -> str:
         return text.replace(self.secret, "[redacted]") if self.secret else text
 
     def diagnostic(self, text: str) -> None:
-        if sys.stderr is not None:
-            try:
-                print(f"klip: {text}", file=sys.stderr, flush=True)
-            except OSError:
-                pass
+        self.stderr.write(f"klip: {text}\n")
+
+    def report_failure(self, *, completed: bool = False) -> None:
+        if self.failure is not None and not self.reported_failure:
+            prefix = "execution completed, but " if completed else ""
+            self.diagnostic(f"{prefix}{self.failure}; output may be incomplete")
+            self.reported_failure = True
 
     def write(self, text: str) -> None:
-        if self.failure is not None:
-            return
-        if sys.stdout is None:
-            self.failure = OutputError("stdout is unavailable")
-        else:
-            try:
-                sys.stdout.write(text if text.endswith("\n") else text + "\n")
-                sys.stdout.flush()
-                return
-            except BrokenPipeError:
-                self.broken_pipe = True
-                self.failure = OutputError("stdout closed")
-            except (OSError, UnicodeError):
-                self.failure = OutputError("could not write stdout")
-        raise self.failure
+        self.stdout.write(text if text.endswith("\n") else text + "\n")
 
     def console(self, text: str) -> None:
+        if self.failure is not None:
+            return
         masked = self.redact(text)
         if self.as_json:
             event = {"type": "console", "scope": "broadcast", "text": masked}
@@ -62,24 +67,26 @@ class Output:
                 self.reported_redaction = True
             self.write(masked)
 
-    def finish(self, request_id: int, outcome: str, code: int, message: str | None = None,
-               rpc_code: int | None = None) -> int:
-        if self.as_json and self.failure is None:
+    async def finish(self, request_id: int, outcome: str, code: int,
+                     message: str | None = None, rpc_code: int | None = None,
+                     *, rejected: bool = False, drain_timeout: float = DRAIN_TIMEOUT) -> int:
+        if self.as_json:
             event = {"type": "result", "request_id": request_id, "outcome": outcome}
             if message is not None:
                 event["message"] = message
             if rpc_code is not None:
                 event["rpc_code"] = rpc_code
-            try:
-                self.write(json.dumps(event))
-            except OutputError:
-                pass
-        if self.failure is not None:
+            if rejected:
+                event["dispatch"] = "rejected"
+            self.write(json.dumps(event))
+        try:
+            await self.stdout.drain(drain_timeout)
+        except asyncio.CancelledError:
             if outcome == "completed":
-                self.diagnostic(f"execution completed, but {self.failure}")
-                return self.failure.exit_code
-            self.diagnostic(str(self.failure))
-        return code
+                self.diagnostic("execution completed; interrupted while writing stdout")
+            raise
+        self.report_failure(completed=outcome == "completed")
+        return 1 if self.failure is not None and outcome == "completed" else code
 
 
 class InteractiveInput:
@@ -87,11 +94,10 @@ class InteractiveInput:
 
     def __init__(self):
         self.fd = sys.stdin.fileno()
-        self.encoding = sys.stdin.encoding or "utf-8"
         self.buffer = b""
         self.eof = False
 
-    async def _read(self, client: Moonraker) -> bytes:
+    async def _read(self, client: Moonraker, output: Output) -> bytes:
         loop = asyncio.get_running_loop()
         ready = loop.create_future()
 
@@ -105,22 +111,31 @@ class InteractiveInput:
             # Selectors such as epoll don't accept regular files.
             return os.read(self.fd, 4096)
         try:
-            await asyncio.wait((ready, client.reader), return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait(
+                (ready, client.reader, output.stdout.failed), return_when=asyncio.FIRST_COMPLETED,
+            )
+            if output.failure is not None:
+                raise output.failure
             if client.reader.done():
                 client.reader.result()
             return os.read(self.fd, 4096)
         finally:
             loop.remove_reader(self.fd)
 
-    async def line(self, client: Moonraker) -> str | None:
+    async def line(self, client: Moonraker, output: Output) -> str | None:
+        if output.failure is not None:
+            raise output.failure
         while b"\n" not in self.buffer and not self.eof:
-            chunk = await self._read(client)
+            chunk = await self._read(client, output)
             self.buffer += chunk
             self.eof = not chunk
         if not self.buffer:
             return None
         line, _, self.buffer = self.buffer.partition(b"\n")
-        return line.decode(self.encoding).removesuffix("\r")
+        try:
+            return line.decode("utf-8").removesuffix("\r")
+        except UnicodeDecodeError:
+            raise InputError("interactive input is not valid UTF-8") from None
 
 
 def parser() -> argparse.ArgumentParser:
@@ -158,20 +173,25 @@ async def execute(client: Moonraker, output: Output, request_id: int, script: st
         message = f"Moonraker RPC {exc.code}: {detail}"
         if exc.execution_unknown:
             output.diagnostic(f"execution outcome unknown: {message}")
-            return output.finish(request_id, "unknown", 6, message, exc.code)
+            return await output.finish(request_id, "unknown", 6, detail, exc.code)
         output.diagnostic(message)
-        return output.finish(request_id, "failed", 4 if exc.unauthorized else 5, detail, exc.code)
+        return await output.finish(
+            request_id, "failed", 4 if exc.unauthorized else 5, detail, exc.code,
+            rejected=exc.rejected_before_dispatch,
+        )
     except ClientError as exc:
         if not exc.may_have_sent:
             raise
         output.diagnostic(f"execution outcome unknown: {exc}")
-        return output.finish(request_id, "unknown", 6, str(exc))
+        return await output.finish(request_id, "unknown", 6, str(exc))
     except asyncio.CancelledError:
         output.diagnostic("interrupted with a request in flight (execution outcome unknown)")
-        output.finish(request_id, "unknown", 6, "interrupted")
+        await output.finish(
+            request_id, "unknown", 6, "interrupted", drain_timeout=INTERRUPT_DRAIN_TIMEOUT,
+        )
         raise
 
-    return output.finish(request_id, "completed", 0)
+    return await output.finish(request_id, "completed", 0)
 
 
 async def session(args, url: str, headers: dict[str, str], output: Output, script: str) -> int:
@@ -188,16 +208,18 @@ async def session(args, url: str, headers: dict[str, str], output: Output, scrip
         if not isinstance(probe, dict) or type(probe.get("websocket_id")) is not int:
             raise ClientError("invalid reply to the WebSocket authorization check")
         if args.follow:
-            await client.reader
-            return 0
+            await asyncio.wait((client.reader, output.stdout.failed), return_when=asyncio.FIRST_COMPLETED)
+            if output.failure is not None:
+                raise output.failure
+            return client.reader.result()
 
         source = InteractiveInput()
         terminal = sys.stdin.isatty()
         exit_code = 0
         while True:
             if terminal:
-                print("klip> ", end="", file=sys.stderr, flush=True)
-            line = await source.line(client)
+                output.stderr.write("klip> ")
+            line = await source.line(client, output)
             if line is None:
                 return exit_code
             if line.strip():
@@ -208,7 +230,9 @@ async def session(args, url: str, headers: dict[str, str], output: Output, scrip
                     return code
 
 
-async def run(args, url: str, headers: dict[str, str], output: Output, script: str) -> int:
+async def run(args, url: str, headers: dict[str, str], secret: str, script: str,
+              warn_cleartext: bool) -> int:
+    output = Output(args.json, secret)
     loop = asyncio.get_running_loop()
     task = asyncio.current_task()
     interrupted = None
@@ -222,12 +246,32 @@ async def run(args, url: str, headers: dict[str, str], output: Output, script: s
     for signum in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(signum, terminate, signum)
     try:
-        return await session(args, url, headers, output, script)
+        if warn_cleartext:
+            output.diagnostic("warning: sending Moonraker credentials over an unencrypted connection")
+            await output.stderr.drain()
+        try:
+            status = await session(args, url, headers, output, script)
+        except RpcError as exc:
+            output.diagnostic(f"Moonraker RPC {exc.code}: {output.redact(str(exc))}")
+            status = 4 if exc.unauthorized else 3
+        except ClientError as exc:
+            if exc is not output.failure:
+                output.diagnostic(str(exc))
+            status = exc.exit_code
+        except OSError:
+            output.diagnostic("local input or output failed")
+            status = 1
+        await output.stdout.drain()
+        output.report_failure()
+        await output.stderr.drain()
+        return status or (1 if output.failure is not None else 0)
     except asyncio.CancelledError:
         if interrupted is None:
             raise
+        await output.stderr.drain(INTERRUPT_DRAIN_TIMEOUT)
         return 128 + interrupted
     finally:
+        output.close()
         for signum in (signal.SIGINT, signal.SIGTERM):
             loop.remove_signal_handler(signum)
 
@@ -245,34 +289,35 @@ def main() -> int:
     except ValueError as exc:
         command.error(str(exc))
 
-    output = Output(args.json, secret)
-    if secret and is_cleartext_remote(url):
-        if not args.allow_insecure_auth:
-            command.error("use wss:// for credentials, or explicitly pass --allow-insecure-auth")
-        output.diagnostic("warning: sending Moonraker credentials over an unencrypted connection")
+    warn_cleartext = bool(secret) and is_cleartext_remote(url)
+    if warn_cleartext and not args.allow_insecure_auth:
+        command.error("use wss:// for credentials, or explicitly pass --allow-insecure-auth")
     try:
-        if sys.stdout is not None:
-            sys.stdout.reconfigure(errors="backslashreplace")
         script = args.gcode[0] if args.gcode else ""
+        use_stdin = args.interactive or not (args.gcode or args.follow)
+        if use_stdin:
+            if sys.stdin is None:
+                raise InputError("stdin is closed")
+            os.fstat(sys.stdin.fileno())
         if not (args.follow or args.interactive):
-            if not args.gcode and not sys.stdin.isatty():
-                script = sys.stdin.read()
+            try:
+                if use_stdin and not sys.stdin.isatty():
+                    script = sys.stdin.buffer.read().decode("utf-8")
+                    script = script.replace("\r\n", "\n").replace("\r", "\n")
+                else:
+                    script.encode("utf-8")
+            except UnicodeError:
+                raise InputError("G-code input is not valid UTF-8") from None
             if not script.strip():
                 command.error("supply G-code as arguments or stdin, or select --interactive or --follow")
-        return asyncio.run(run(args, url, headers, output, script))
+        return asyncio.run(run(args, url, headers, secret, script, warn_cleartext))
     except KeyboardInterrupt:
         return 130
-    except RpcError as exc:
-        output.diagnostic(f"Moonraker RPC {exc.code}: {output.redact(str(exc))}")
-        return 4 if exc.unauthorized else 3
-    except ClientError as exc:
-        output.diagnostic(str(exc))
-        return exc.exit_code
-    except (OSError, UnicodeError):
-        output.diagnostic("local input or output failed")
+    except (InputError, OSError) as exc:
+        if sys.stderr is not None:
+            message = str(exc) if isinstance(exc, InputError) else "local input or output failed"
+            try:
+                print(f"klip: {message}", file=sys.stderr, flush=True)
+            except OSError:
+                pass
         return 1
-    finally:
-        if output.broken_pipe:
-            # Avoid a second flush failure at interpreter shutdown.
-            with open(os.devnull, "w") as devnull:
-                os.dup2(devnull.fileno(), sys.stdout.fileno())

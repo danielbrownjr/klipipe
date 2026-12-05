@@ -29,8 +29,12 @@ class RpcError(Exception):
 
     @property
     def execution_unknown(self) -> bool:
-        # Moonraker uses these errors when handing a request off to Klipper.
-        # "Host not connected" is emitted before a write can occur.
-        if (self.code, str(self)) == (503, "Klippy Host not connected"):
+        if self.rejected_before_dispatch:
             return False
         return self.code >= 500 or self.code == -32603 or -32099 <= self.code <= -32000
+
+    @property
+    def rejected_before_dispatch(self) -> bool:
+        # Moonraker uses these errors when handing a request off to Klipper.
+        # "Host not connected" is emitted before a write can occur.
+        return self.unauthorized or (self.code, str(self)) == (503, "Klippy Host not connected")
