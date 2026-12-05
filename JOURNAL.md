@@ -85,3 +85,25 @@ The upstream qualification also completed authentication and failure checks in t
 ## 2026-12-05 21:35 UTC — Freeze the integration candidate
 
 Added the 250 ms TCP fallback and a regression with a synthetic dual-stack resolver, a deliberately stalled IPv6 attempt, and a functioning IPv4 loopback peer. The first focused check mixed an older scratch tests package with the live checkout and unittest stopped at discovery. Repeated from a single disposable snapshot, all three client tests passed, including the new case. The docs describe the one-argument contract, redirected console behavior, credentials, output recovery, and measured upstream scope. Next, qualify the committed candidate on native Python, both emulated ARM userspaces, and the pinned simulator.
+
+## 2026-12-05 21:37 UTC — Complete native and pinned upstream verification
+
+Exact implementation commit `ca420e5` built a platform-independent wheel and an sdist. All 47 installed tests passed on native Linux x86-64 CPython 3.10.22, 3.11.18, 3.12.16, 3.13.18, and 3.14.4, plus a separate 3.14.4 environment with the pure-Python websockets 16.0 wheel. A fresh pip installation from the sdist passed all 47 tests, `pip check`, and Bash help and version invocations. The source archive included the direct tests and simulator documentation.
+
+The isolated real Moonraker and software MCU matrix also passed again with an installation from the exact commit. All 180 synchronous broadcast markers preceded the matching replies across 60 scripts. A scheduled marker arrived 250.6 ms after its reply. The default dwell completed in 31.90 seconds and the 0.3-second deadline preserved an unknown outcome with exactly one recorded submission. Synthetic key and bearer authentication passed. Actual backend loss and pre-dispatch rejection produced exits 6 and 5, respectively. The ARM sessions are still running. Next, assemble the report with those results identified as pending until their logs return.
+
+## 2026-12-05 21:39 UTC — Confirm an open-pipe limitation on the exact candidate
+
+Repeated the baseline backpressure experiment against the installed `ca420e5` wheel using only loopback. The mock supplied a 131,072-character broadcast followed by a matching success, while the pipe's read side remained open without reading. With a 0.1-second configured deadline, the CLI was still blocked at 0.35 seconds. It exited 0 after the consumer drained 131,073 bytes. Broken-pipe recovery and a live blocked pipe are distinct. A bounded asynchronous writer with a documented buffer policy is the next design task. This sprint keeps synchronous output and records the limitation.
+
+## 2026-12-05 21:40 UTC — Close the ARM emulation gate and prepare delivery
+
+The exact candidate passed all 47 installed tests with zero skips on each emulated Linux target. ARMv7 took 155.922 seconds and ARM64 took 164.932 seconds. Both used CPython 3.13.18, pure-Python websockets 16.0, QEMU 10.2.1, PRoot 5.4.0, and loopback-only Bubblewrap isolation. Bash entry point, PTY, signal, TLS, and dual-stack tests passed. Both passed dependency checks. These are emulated userspace results on the x86-64 host kernel. Native ARM, macOS, and physical printer acceptance remain open.
+
+Reviewed the sanitized report for the supplied findings, exact candidate, executed verification, limits, and next direction. The only external artifact to deliver is that report. The connected personal account resolved the specified Klipipe folder and the report is ready for upload and readback.
+
+## 2026-12-05 21:40 UTC — Verify report delivery and close the sprint
+
+The sanitized Markdown report uploaded to the specified Klipipe Google Drive folder through the connected personal account. Metadata readback confirmed the file and parent, and a raw readback was byte-for-byte identical to the 8,671-byte local report. The Drive file ID is `13h2S2e_keWQV7fNM2JijE8Jig11v2GS4`.
+
+The current Sara mode, GSO, Engineering Operations, and Engineering Continuity notes could not be retrieved through the available Mem tools. Work followed the supplied repository and host boundaries. The earlier ZIP remains untracked. The follow-up is to design bounded stdout buffering and then qualify native ARM and macOS. This sprint stops at local implementation, verification, and report delivery.

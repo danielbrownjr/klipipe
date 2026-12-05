@@ -84,6 +84,6 @@ From the checkout, activate the same environment used to install `klip` and run:
 python -m unittest discover -v
 ```
 
-Tests launch an installed command from Bash and use ephemeral loopback listeners and a pseudo-terminal. The TLS case also uses the `openssl` command to generate a disposable certificate. It is skipped when that tool is unavailable. See the [architecture](docs/ARCHITECTURE.md), [qualification report](docs/QUALIFICATION.md), and [engineering journal](JOURNAL.md).
+Tests launch an installed command from Bash and use ephemeral loopback listeners and a pseudo-terminal. The TLS case also uses the `openssl` command to generate a disposable certificate. It is skipped when that tool is unavailable. See the [architecture](docs/ARCHITECTURE.md), [Sprint 2 qualification](docs/SPRINT-2-QUALIFICATION.md), and [engineering journal](JOURNAL.md).
 
 Original project code is available under [AGPL-3.0-only](LICENSE).
