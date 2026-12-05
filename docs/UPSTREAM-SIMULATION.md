@@ -10,7 +10,7 @@ From the Git checkout, with the preparation tools listed below installed:
 tests/integration/run-upstream.sh HEAD
 ```
 
-The launcher installs the requested Git revision into a disposable workspace using the version-pinned manifests in `tests/integration/`. It checks isolation before starting the software MCU and asserts console ordering, long operation deadlines, authorization, backend loss, partial script effects, and simulated shutdown behavior. For the Sprint 2 baseline use `tests/integration/run-upstream.sh --baseline d0249ec`. To reuse existing disposable source checkouts, set `KLIPIPE_KLIPPER_SOURCE` and `KLIPIPE_MOONRAKER_SOURCE`. The launcher still verifies the selected upstream commits. The manual procedure below reproduces the timing experiments.
+The launcher installs the requested Git revision into a disposable workspace using the version-pinned manifests in `tests/integration/`. It checks isolation before starting the software MCU and asserts console ordering, long operation deadlines, authorization, backend loss, partial script effects, and simulated shutdown behavior. A 4,096-marker burst must arrive in order before the terminal JSON result through both a pipe and a regular file. A passive peer independently confirms the marker count. For the Sprint 2 baseline use `tests/integration/run-upstream.sh --baseline d0249ec`. To reuse existing disposable source checkouts, set `KLIPIPE_KLIPPER_SOURCE` and `KLIPIPE_MOONRAKER_SOURCE`. The launcher still verifies the selected upstream commits. The manual procedure below reproduces the timing experiments.
 
 ## Prepare the workspace
 

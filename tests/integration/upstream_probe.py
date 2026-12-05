@@ -7,6 +7,7 @@ import socket
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from contextlib import asynccontextmanager
@@ -20,6 +21,7 @@ ROOT = Path.cwd()
 HOST = "127.0.0.1:17125"
 WS = f"ws://{HOST}/websocket"
 CLI = ROOT / "cli-env/bin/klip"
+BURST_COUNT = 4096
 
 
 def require_isolation(host_namespaces):
@@ -97,6 +99,12 @@ max_velocity: 10
 max_accel: 100
 
 [respond]
+
+[gcode_macro KLIPIPE_BURST]
+gcode:
+    {{% for index in range({BURST_COUNT}) %}}
+    RESPOND MSG="klipipe-burst-{{ '%04d'|format(index) }}"
+    {{% endfor %}}
 """, encoding="utf-8")
     auth = "trusted_clients:\n    127.0.0.1\n" if trusted else ""
     (data / "config/moonraker.conf").write_text(f"""\
@@ -310,10 +318,63 @@ async def stop_experiment(*, dedicated):
                   "earlier dwell reached its final marker; Klippy reported shutdown")
 
 
+async def receive_burst(peer):
+    markers = []
+    async with asyncio.timeout(15):
+        while len(markers) < BURST_COUNT:
+            frame = json.loads(await peer.recv())
+            if frame.get("method") == "notify_gcode_response":
+                message, = frame["params"]
+                if message.startswith("echo: klipipe-burst-"):
+                    markers.append(message)
+    return markers
+
+
+async def burst_output():
+    messages = [f"echo: klipipe-burst-{index:04d}" for index in range(BURST_COUNT)]
+    expected = [{"type": "console", "scope": "broadcast", "text": message} for message in messages]
+    expected.append({"type": "result", "request_id": 1, "outcome": "completed"})
+    async with stack("console-burst"):
+        failures = []
+        for destination in ("pipe", "file"):
+            began = time.monotonic()
+            with tempfile.TemporaryFile() as output_file:
+                async with connect(WS, proxy=None) as peer:
+                    process = await asyncio.create_subprocess_exec(
+                        CLI, "--url", WS, "--json", "--timeout", "12", "KLIPIPE_BURST",
+                        stdout=output_file if destination == "file" else asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.PIPE,
+                    )
+                    try:
+                        outputs, observed = await asyncio.wait_for(
+                            asyncio.gather(process.communicate(), receive_burst(peer)), 15
+                        )
+                    finally:
+                        await stop(process)
+                    stdout, stderr = outputs
+                    if destination == "file":
+                        output_file.seek(0)
+                        stdout = output_file.read()
+            events = [json.loads(line) for line in stdout.splitlines()]
+            received = sum(event["type"] == "console" for event in events)
+            completed = bool(events and events[-1] == expected[-1])
+            summary = (
+                f"{destination}: {received}/{BURST_COUNT} CLI console events, "
+                f"{len(observed)} observer events, completed={completed}, "
+                f"exit={process.returncode}, {time.monotonic() - began:.3f}s"
+            )
+            if process.returncode == 0 and not stderr and events == expected and observed == messages:
+                print(f"F-24 PASS: {summary}")
+            else:
+                failures.append(f"{summary}; stderr={stderr.decode(errors='replace').strip()!r}")
+        assert not failures, "F-24 burst output did not match: " + " | ".join(failures)
+
+
 async def main(baseline):
     await gcode_and_dispatch(baseline)
     await stop_experiment(dedicated=False)
     await stop_experiment(dedicated=True)
+    await burst_output()
     print("PASS: pinned Moonraker and Klipper private software MCU suite")
 
 

@@ -76,7 +76,9 @@ Console text that matches the configured credential is masked. JSON console even
 | 6 | Execution outcome unknown. Check printer state before deciding whether to issue the command again |
 | 130 / 143 | Interrupted by SIGINT / SIGTERM. An in-flight request can have an unknown outcome |
 
-Stdout and stderr are buffered independently so a blocked downstream reader cannot freeze RPC reception, deadlines, or signals. If stdout fails during a submitted request, the client continues waiting for that request's result. On an RPC result or session exit, the CLI gives queued output a bounded drain attempt. This is separate from the RPC deadline. A stalled or overflowing output stream can lose data, including the last JSON record. A confirmed completion with failed stdout exits 1. RPC errors and unknown outcomes keep their usual exit status, even when stderr cannot deliver the diagnostic.
+Stdout and stderr are buffered independently, so a blocked reader leaves RPC reception, deadlines, and signals responsive. Output is batched by bytes. If stdout cannot keep up and reaches its 4 MiB backlog limit, Klipipe keeps the queued prefix, marks the output incomplete, and continues waiting for an active RPC. Normal stdout draining allows up to three seconds without write progress and twelve seconds total. Deadline and signal paths use a shorter best-effort wait.
+
+In JSON mode, an incomplete stream gets `"output": "incomplete"` on the result when stdout can still deliver it. If stdout cannot deliver the result, Klipipe attempts a JSON result line on stderr alongside human diagnostics. The fallback can shorten unusually long error messages. Stdout can end mid-record if the destination stalls or closes during a write. A confirmed completion with incomplete stdout exits 1. RPC errors and unknown outcomes keep their usual exit status. If both descriptors are unavailable, the exit status may be all the caller receives.
 
 ## Run the qualification suite
 

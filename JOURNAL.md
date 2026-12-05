@@ -194,3 +194,36 @@ The sanitized report is ready for upload to the verified Projects / Klipipe fold
 The sanitized Markdown report was filed in Projects / Klipipe through the specified Techbenders personal connection. Readback confirmed its Drive ID `1DC3fi2mTUUhrk10OqFDcaiTOaj4wTAR_`, Markdown MIME type, and requested parent folder. The checksum and 8,688-byte size matched the local file.
 
 The follow-up recommendation is to qualify a second upstream pair and native targets, then explore separate machine-state queries for stronger automation evidence. The serial ARM acceptance and first-run failures remain recorded independently. No code or tests changed after the exact candidate was qualified. Close this iteration with the report and journal commit and leave unrelated packaging files outside it.
+
+
+## 2026-12-05T23:14:20Z — Open development sprint 4
+
+Hephaestus is on main at report commit `a33ae62`, following implementation `94fd87b`, with Python 3.14.4 and no Git remote. The existing ignore changes and earlier ZIP archives are outside this sprint and will be preserved. The high-volume output regression is the acceptance gate. Begin by reproducing delivery under a fast consumer and a briefly delayed reader, and distinguish local presentation failure from the result of the submitted RPC. Keep the improved deadlines, signal handling, and no-replay behavior. Verification will stay on loopback or in a private software-MCU fixture.
+
+## 2026-12-05T23:17:13Z — Reproduce the regression and choose byte-accounted output
+
+Exact v0.3.0 loopback runs with 3,600 numbered records lost output through a fast pipe, a regular file and /dev/null. A pipe run retained 76 text lines and a separate JSON run retained 90 console events with no result. Every run submitted one script, received matching OK, and closed normally. With a reader that started after two seconds, baseline exited before the reader began and left partial output. This isolates presentation loss from the printer RPC.
+
+The 1,024-record cap treats many small records as overload, and the receive loop can see stale delivery counts until queued event-loop callbacks run. The one-second final drain also expires while a delayed consumer may still recover. Raising the record limit would retain both mechanisms. Blocking the WebSocket reader on stdout would couple request reception to the consumer again. Use coalesced, byte-bounded output and account for successful kernel writes in the worker. Allow a three-second no-progress drain with a twelve-second ceiling for normal results, and preserve short fixed grace after an RPC deadline or signal.
+
+Retain the admitted prefix on overflow and reserve space for the ordered JSON result. Mark incomplete output explicitly and use structured stderr fallback if stdout cannot deliver the result. A failed or jointly unread diagnostic descriptor can still leave only the exit status. Verify exact ordered delivery for fast destinations above the old cap, a reader delayed two seconds, and real backlog exhaustion. Use more than 3,000 numbered markers on the private software MCU. ARM lifecycle testing is investigating an unconfirmed hypothesis.
+
+The first attempt to append this checkpoint used a shell heredoc and hit a /tmp quota error. This entry is written via a direct workspace edit. Use the workspace filesystem for new disposable builds where possible and reclaim only known stale scratch artifacts if necessary. Next implement the queue, result handling, and drain changes.
+
+## 2026-12-05T23:18:41Z — Implement bounded batching and verify the real baseline
+
+The candidate queues up to 4 MiB of bytes in coalesced chunks, with a separate 64 KiB reserve for a result. Its raw-write workers update cumulative delivered offsets directly and do not need a callback for each record. Drain waits for a captured offset, so later interactive broadcasts cannot extend its target. Overflow retains queued output, and result delivery to stderr is a separate fallback when stdout cannot flush. Healthy shutdown gets a brief bounded wait for worker cleanup without joining a worker blocked in a syscall.
+
+The pinned simulator independently reproduced v0.3.0 loss for 4,096 markers. The passive peer got all markers, while Klipipe delivered 2,052 to a fast pipe and 894 to a regular file, exited 1, and omitted the JSON result. Three subsequent exact baseline repetitions passed both destinations. This confirms an intermittent presentation defect. Quota headroom was recovered by removing redundant agent-owned scratch and cache copies. Next build an installed candidate snapshot and run the regression suites.
+
+## 2026-12-05T23:21:08Z — Pass the candidate regressions and probe the boundary
+
+An installed v0.4.0 snapshot passed all 66 tests. The separately updated output suite passed its six cases, including exactly 205,000 text bytes across 1,000 records and a two-second delay, true overflow with a retained prefix and incomplete result, and closed-stdout fallback. A large loopback probe delivered 10,000 ordered JSON console records and its result, 2,530,060 bytes, in 0.622 seconds. An exploratory 50,000-record pipe case reached the real byte cap and exited 1 with the RPC still known. That probe hosted both the WebSocket producer and downstream reader on one event loop. Compare a separate pipe reader and a regular file before drawing a throughput conclusion. Keep the byte limit rather than promising unbounded delivery.
+
+The ARM lifecycle comparison has 108 passing trials across direct QEMU and the isolated PRoot runner, including controls without the Sprint 3 workers and with a diagnostic join. That evidence has not reproduced or explained the prior signal 11. The report destination resolved to the named Klipipe folder. Next check the large independent sinks and review the documented output contract.
+
+## 2026-12-05T23:22:39Z — Freeze the measured candidate for qualification
+
+With the reader in a separate cat process, the 50,000-record JSON probe delivered 12,650,060 bytes in 3.012 seconds. A regular file delivered the same sequence in 2.925 seconds. Both exited 0, with every record in order, one final completed event and one submission. The previous same-loop probe reached actual buffer occupancy when the test producer and consumer shared scheduling. This is why verified throughput and the bounded backlog policy are reported separately. The provisional private-MCU run also passed all 4,096 ordered markers into each fast destination with a matching final event.
+
+The eight Sprint 3 backpressure tests remain in the suite. The six new tests cover 3,600-record fast delivery, two-second delayed readers, overflow, and exit/result fallback. One targeted forced-cancellation check verified known success and definitive failure can report correlated JSON on stderr during interrupted output drain. Fallback clips only unusually long diagnostic detail so it leaves room for outcome metadata. The ARM lifecycle retry observed an allocator abort in a diagnostic wrapper under traced emulation. That is a different signal and path from the old ARMv7 incident, and is not evidence of the old cause. Next qualify the committed source on native Python, both emulated targets and the pinned real simulator.

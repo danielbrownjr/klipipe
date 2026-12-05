@@ -10,9 +10,10 @@ from importlib.metadata import version
 from .client import Moonraker
 from .config import auth_headers, endpoint, is_cleartext_remote, positive_timeout
 from .errors import ClientError, RpcError
-from .streams import DRAIN_TIMEOUT, INTERRUPT_DRAIN_TIMEOUT, StreamWriter
+from .streams import DIAGNOSTIC_DRAIN_TIMEOUT, INTERRUPT_DRAIN_TIMEOUT, StreamWriter
 
 PROBE_TIMEOUT = 5.0
+FALLBACK_MESSAGE_CHARS = 1024
 
 
 class InputError(ClientError):
@@ -33,9 +34,8 @@ class Output:
     def failure(self):
         return self.stdout.error
 
-    def close(self) -> None:
-        self.stdout.close()
-        self.stderr.close()
+    async def close(self) -> None:
+        await asyncio.gather(self.stdout.close(), self.stderr.close())
 
     def redact(self, text: str) -> str:
         return text.replace(self.secret, "[redacted]") if self.secret else text
@@ -51,6 +51,14 @@ class Output:
 
     def write(self, text: str) -> None:
         self.stdout.write(text if text.endswith("\n") else text + "\n")
+
+    def _fallback_result(self, event: dict) -> None:
+        fallback = event | {"output": "incomplete"}
+        message = fallback.get("message", "")
+        if len(message) > FALLBACK_MESSAGE_CHARS:
+            fallback["message"] = message[:FALLBACK_MESSAGE_CHARS]
+            fallback["message_truncated"] = True
+        self.stderr.write(json.dumps(fallback) + "\n", result=True)
 
     def console(self, text: str) -> None:
         if self.failure is not None:
@@ -69,23 +77,36 @@ class Output:
 
     async def finish(self, request_id: int, outcome: str, code: int,
                      message: str | None = None, rpc_code: int | None = None,
-                     *, rejected: bool = False, drain_timeout: float = DRAIN_TIMEOUT) -> int:
+                     *, rejected: bool = False) -> int:
+        event = {"type": "result", "request_id": request_id, "outcome": outcome}
+        if message is not None:
+            event["message"] = message
+        if rpc_code is not None:
+            event["rpc_code"] = rpc_code
+        if rejected:
+            event["dispatch"] = "rejected"
+
+        target = None
         if self.as_json:
-            event = {"type": "result", "request_id": request_id, "outcome": outcome}
-            if message is not None:
-                event["message"] = message
-            if rpc_code is not None:
-                event["rpc_code"] = rpc_code
-            if rejected:
-                event["dispatch"] = "rejected"
-            self.write(json.dumps(event))
+            if self.failure is not None:
+                event["output"] = "incomplete"
+            target = self.stdout.write(json.dumps(event) + "\n", result=True)
         try:
-            await self.stdout.drain(drain_timeout)
+            if outcome == "unknown":
+                delivered = await self.stdout.drain(
+                    target, idle=INTERRUPT_DRAIN_TIMEOUT, maximum=INTERRUPT_DRAIN_TIMEOUT,
+                )
+            else:
+                delivered = await self.stdout.drain(target)
         except asyncio.CancelledError:
             if outcome == "completed":
                 self.diagnostic("execution completed; interrupted while writing stdout")
+            if self.as_json:
+                self._fallback_result(event)
             raise
         self.report_failure(completed=outcome == "completed")
+        if self.as_json and (target is None or not delivered):
+            self._fallback_result(event)
         return 1 if self.failure is not None and outcome == "completed" else code
 
 
@@ -186,9 +207,7 @@ async def execute(client: Moonraker, output: Output, request_id: int, script: st
         return await output.finish(request_id, "unknown", 6, str(exc))
     except asyncio.CancelledError:
         output.diagnostic("interrupted with a request in flight (execution outcome unknown)")
-        await output.finish(
-            request_id, "unknown", 6, "interrupted", drain_timeout=INTERRUPT_DRAIN_TIMEOUT,
-        )
+        await output.finish(request_id, "unknown", 6, "interrupted")
         raise
 
     return await output.finish(request_id, "completed", 0)
@@ -248,7 +267,7 @@ async def run(args, url: str, headers: dict[str, str], secret: str, script: str,
     try:
         if warn_cleartext:
             output.diagnostic("warning: sending Moonraker credentials over an unencrypted connection")
-            await output.stderr.drain()
+            await output.stderr.drain(maximum=DIAGNOSTIC_DRAIN_TIMEOUT)
         try:
             status = await session(args, url, headers, output, script)
         except RpcError as exc:
@@ -261,17 +280,18 @@ async def run(args, url: str, headers: dict[str, str], secret: str, script: str,
         except OSError:
             output.diagnostic("local input or output failed")
             status = 1
+        diagnostic_budget = INTERRUPT_DRAIN_TIMEOUT if status == 6 else DIAGNOSTIC_DRAIN_TIMEOUT
         await output.stdout.drain()
         output.report_failure()
-        await output.stderr.drain()
+        await output.stderr.drain(maximum=diagnostic_budget)
         return status or (1 if output.failure is not None else 0)
     except asyncio.CancelledError:
         if interrupted is None:
             raise
-        await output.stderr.drain(INTERRUPT_DRAIN_TIMEOUT)
+        await output.stderr.drain(maximum=INTERRUPT_DRAIN_TIMEOUT)
         return 128 + interrupted
     finally:
-        output.close()
+        await output.close()
         for signum in (signal.SIGINT, signal.SIGTERM):
             loop.remove_signal_handler(signum)
 
