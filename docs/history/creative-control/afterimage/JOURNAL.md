@@ -1,0 +1,286 @@
+# Klipipe engineering journal
+
+## 2026-12-05 20:34 UTC — Establish the baseline
+
+The request is to turn the initialized repository into an installable Moonraker console CLI, qualify it against a mock, and leave local Git commits. Inspection found an unborn `main` branch, no tracked or untracked project files, no configured remote, and one worktree. There is no proof-of-concept code to preserve. The development host reports Linux x86-64, Python 3.14.4, and Bash 5.3.9.
+
+I will use the submitted directory sketch where it fits and stage the work as protocol investigation, a qualified proof of concept, and prototype development. A loopback mock will test request and notification ordering without accessing a physical printer. The initial Git and toolchain checks passed after an expected `git log` failure on the unborn branch. Next, read Moonraker's docs and implementation and identify what a completion result can safely claim.
+
+## 2026-12-05 20:35 UTC — Choose the protocol and outcome model
+
+Moonraker exposes the same G-code script operation through HTTP `POST /printer/gcode/script` and WebSocket `printer.gcode.script`. The endpoint accepts one multiline string and returns `"ok"` on success. HTTP alone would need a second transport to display live output. The WebSocket at `/websocket` carries both the ID-correlated JSON-RPC reply and the unsolicited `notify_gcode_response` string. The notification has no origin or request ID. The prototype will end a one-shot capture at the matching reply, with earlier notifications presented as broadcasts and no attribution, marker injection, or trailing sleep. Follow mode will display future notifications on a persistent connection.
+
+Klipper runs script lines under its G-code mutex and stops on a raised command error. Prior lines can have effects before an error, and a successful handler can schedule later work. A valid RPC error ordinarily confirms that the RPC failed. Moonraker can also return an error when its own link to Klipper drops or a write fails after dispatch. Those outcomes are ambiguous, as are local timeout, interrupted execution, lost connection, and malformed completion after send. The prototype will send each request once.
+
+Moonraker permits trusted clients, `X-Api-Key`, or `Authorization: Bearer` on the upgrade. A native CLI can set those headers directly. Browser-style one-shot query tokens, login, and a separate identify RPC are unnecessary for supplied credentials. Upstream may allow an unauthenticated upgrade, then reply with `-32602` and `Unauthorized` on a protected RPC. Follow mode needs a protected, read-only check to catch that case. The client will disable proxy auto-discovery and redirects to keep G-code and headers on the explicit endpoint.
+
+Klipper's `whconsole.py` speaks its local Unix socket protocol. [Moonriver](https://github.com/willpuckett/moonriver) is terminal-console prior art over Moonraker. Klipipe will emphasize script streams and exit status. Python 3.10 is the planned floor based on `websockets` 16. The dependency provides a pure-Python fallback for platforms without its optional native speedups. Using one library avoids implementing WebSocket framing, ping/pong, TLS, and closure in application code.
+
+Primary references include [Moonraker printer API](https://moonraker.readthedocs.io/en/latest/external_api/printer/#run-a-gcode-command), [authorization](https://moonraker.readthedocs.io/en/latest/external_api/authorization/), [notifications](https://moonraker.readthedocs.io/en/latest/external_api/jsonrpc_notifications/), [Moonraker source at 73e8d79](https://github.com/Arksine/moonraker/tree/73e8d797660c157ba5740820bef4238c5537e731/moonraker), [Klipper source at f7e0207](https://github.com/Klipper3d/klipper/tree/f7e0207c4e82c1961476874aad070b1dfc76667e), and [websockets 16](https://websockets.readthedocs.io/en/16.0/project/changelog.html). Inspection located the upstream auth error mapping, broadcast dispatch, and Klipper disconnect paths. Next, qualify a minimal JSON-RPC client against loopback before building the CLI.
+
+## 2026-12-05 20:36 UTC — Qualify the WebSocket proof of concept
+
+The protocol client and loopback mock now send Moonraker-shaped requests and route console text independently of replies. The test server interleaved unrelated console text and a response bearing a different ID. The client delivered both console broadcasts and completed on the matching OK reply. A separate case verified that a matching error carries its code and message.
+
+Host tests on Python 3.13.18 with websockets 16.0 passed both cases. No printer was contacted. I chose a single receive task so interactive mode can later display idle broadcasts without competing readers. Next, add installed Bash entry point, stream handling, configuration, and outcome reporting.
+
+## 2026-12-05 20:40 UTC — Build the Unix command interface
+
+The qualified proof of concept is commit . Added an installed  command, one-shot scripts from arguments and stdin, interactive line input, follow mode, and JSON Lines. Batch input is submitted as a single script to preserve multiline semantics. Interactive input uses Unix descriptor readiness so Ctrl-C, idle console updates, and disconnect can be handled while waiting for a line. Prompts and transport/RPC diagnostics go to stderr. Credentials are read from environment variables and transmitted in upgrade headers, with the configured secret redacted from server-controlled diagnostics and output.
+
+An installed wheel and  worked on Python 3.13.18. The two proof-of-concept tests still passed. Review of the initial design exposed two races to address before qualification. The receive task can process a later notification before the caller wakes up, so the one-shot capture now closes at receipt of the matching ID. Descriptor readiness callbacks are unregistered before waking the input coroutine so repeated readiness can safely wait for the next line. Next, run installed Bash and pseudo-terminal tests plus failure injection.
+
+## 2026-12-05 20:41 UTC — Refine the loopback failure fixtures
+
+Correction to the preceding entry. The proof-of-concept commit is `e211f50`. The installed command is `klip`, and the installation check was `klip --help`. The shell expanded those three literals while the entry was appended.
+
+The first installed test run passed 22 of 23 cases. The failing fixture assumed a recently closed loopback port would yield an immediate TCP refusal. Short raw-socket and curl checks showed that unused loopback ports in this environment can time out instead. The application correctly used its open timeout. The deterministic fixtures now test two distinct failures using temporary listeners: an open TCP connection with no upgrade reply, and a peer that closes after reading the upgrade request. Added loopback TLS trust and custom-path coverage with a disposable certificate, and expanded the in-flight interruption test to SIGINT and SIGTERM. Next, rebuild, rerun, and qualify the wheel across the supported Python versions available here.
+
+## 2026-12-05 20:45 UTC — Qualify the installed prototype
+
+The CLI now covers shell arguments, echo and file input, tee, host/port selection, TLS URLs, terminal interaction, and follow mode. Structured results convey the request outcome separately from console broadcasts. I used explicit task deadlines to keep signal cancellation independent of timeout handling across the Python 3.10 floor and newer interpreters.
+
+Built an sdist and a platform-independent wheel using the installed build backend. All 26 tests passed from the wheel on Linux x86-64 with CPython 3.10.22, 3.11.18, 3.12.16, 3.13.18, and 3.14.4 with websockets 16.0. Rebuilt websockets from its source distribution with `BUILD_EXTENSION=no`, confirmed its C speedups module was absent, and passed all 26 tests again on Python 3.14.4. The certificate test exercised explicit trust and default rejection with OpenSSL 3.5.5. These are loopback and packaging results. Linux ARM and macOS are pending platform checks. Next, commit the prototype, record qualification, and verify a clean source-distribution install.
+
+## 2026-12-05 20:46 UTC — Record the completion evidence
+
+Committed the implementation and tests as `41c2183`. Built from a fresh Git archive of that commit, installed its sdist with pip in a new Python 3.14.4 environment, and ran the suite from the extracted sdist. Bash invoked `klip --version` and `klip --help`, `pip check` passed, and all 26 tests passed. The built wheel contained the AGPL text and SPDX metadata, the Python floor, and the entry-point declaration. The qualification report records executed and pending targets.
+
+The current Sara mode, GSO, Engineering Operations, and Engineering Continuity notes were unavailable through the current Mem tools. A folder search across the connected Drive accounts found no existing Klipipe or Klipper CLI report destination, so the report is in this repository. Recommend qualifying against pinned, real Moonraker and Klipper processes with a simulated printer, then running the installed suite on ARM and macOS.
+
+## 2026-12-05 21:26 UTC — Start development sprint 2
+
+The local v0.1.0 baseline is `788ddb5` on Hephaestus. The earlier repository ZIP is the sole untracked file. Sprint scope covers local changes, isolated verification, and delivery of a sanitized report to the supplied Drive folder. The external GitHub documentation repository and physical printers are outside scope. I am treating the twelve review findings as hypotheses and prioritizing behaviors that can lead to another unintended submission or misreport a request that already reached the printer.
+
+Read the installed CLI, WebSocket receive path, and existing tests. Independent checks are running against the exact baseline and for upstream simulation and platform feasibility. Next, reproduce the CLI policy issues with loopback and decide how local output errors should interact with an outstanding RPC.
+
+## 2026-12-05 21:32 UTC — Record the first sprint checkpoint before testing the candidate
+
+This entry records decisions and results that arrived since the 21:26 kickoff. I am recording them now, after the first implementation and regression-test edits, rather than dating them earlier. The next step is the first installed candidate test run.
+
+Exact-baseline loopback probes independently reproduced unrelated NaN status notifications, same-ID requests in the opposite direction, and null-ID parse errors masking a matching reply on v0.1.0. A 1 MiB-plus notification closed with status 1009 but the CLI reported generic closure. ASCII stdout and an unpaired Unicode surrogate each masked a matching reply. A broken pipe closed the connection before the peer could return delayed success or failure. An open but unread stdout pipe also stalled the event loop past a selected timeout, a separate issue that needs a bounded writer design. The original 26 tests passed on the baseline in the same investigation.
+
+The first candidate accepts nonfinite numeric tokens in otherwise decodable traffic while retaining typed outcome checks. It ignores valid messages that cannot complete the current RPC and surfaces local oversize closure without printing peer close reasons. It replaces silent positional joining with a single-argument contract and stops redirected interactive input on the first failure. Terminal sessions still allow a user to continue after a definitive command error. Cleartext credential use now requires a literal loopback address or an explicit, warned opt-in. The project version is 0.2.0 locally because these behaviors alter CLI usage.
+
+Console text keeps exact-credential masking to guard against peer echoes. JSON flags a masked event and plain output warns once, since genuine echoes and coincidental string matches cannot be distinguished. Plain text escapes unencodable characters. The reader continues receiving a submitted request's reply after stdout fails. Confirmed success with lost stdout is reported on stderr and exits 1. RPC failure and unknown keep their respective exit statuses. Follow exits on detected output failure because no G-code result is pending.
+
+In a private Linux network and device namespace, pinned Moonraker and a native software Klipper MCU emitted all 180 immediate RESPOND markers before their corresponding replies across 60 batches. A deliberate delayed marker arrived about 251 ms after its reply. Baseline Klipipe returned unknown after 30.14 seconds on a simulated dwell, and a passive peer later saw the trailing completion marker at 31.87 seconds. This supports retaining the bounded one-shot capture and removing the default G-code RPC deadline. The new default still has WebSocket keepalive, with a separate five-second authorization-probe deadline. It may wait indefinitely if the peer stays responsive without replying. Exact build and candidate measurements are pending.
+
+Added regression fixtures for these decisions and direct protocol/error tests. Review sources include the [JSON-RPC specification](https://www.jsonrpc.org/specification), [Moonraker script API](https://moonraker.readthedocs.io/en/latest/external_api/printer/#run-a-gcode-command), and [websockets close exceptions](https://websockets.readthedocs.io/en/16.0/reference/exceptions.html).
+
+## 2026-12-05 21:33 UTC — Pass the first installed candidate run
+
+The v0.2.0 wheel built from a disposable candidate snapshot, and all 46 tests passed on Linux x86-64 CPython 3.14.4 with websockets 16.0 (11.5 seconds). The new cases include a dead stdout pipe followed by success, definitive error, or an explicit deadline. They also exercise follow and interactive behavior, UTF-8 fallback, oversize diagnostics versus a peer's 1009 close, credential transport policy, and typed RPC classification.
+
+The independent baseline harness also confirmed argument joining in an intentionally duplicated parameter example, a second submission from redirected interactive stdin after an error, transmission of a synthetic key over a hostname-based cleartext connection, and expiry at 30.14 seconds. These were loopback-only. In the real upstream simulator, the candidate completed a 31.90-second dwell by default and produced an unknown result at the explicit 0.3-second deadline, with the delayed marker later visible to a passive peer and one matching script recorded by Moonraker. A raw real-backend test observed `503 Klippy Disconnected` for a submitted request after ending the sandbox Klippy process and `503 Klippy Host not connected` on the next request. These results are tied to the pinned pair and that fixture.
+
+The requested folder ID resolved to Klipipe through the Techbenders personal Drive connection. Report delivery is pending the final matrix and report review. Next, update the usage and protocol contract, commit the candidate, and run the exact source on the available interpreter and architecture matrix.
+
+## 2026-12-05 21:35 UTC — Investigate dual-stack connection fallback
+
+Both emulated ARM baseline runs passed 25 of 26 tests. The host-and-tee case stalled trying IPv6 first against an IPv4-only fixture. A controlled ARM64 guest probe resolved localhost to IPv6 and IPv4, measured a 2.012-second timeout with serial connection attempts, and reached the same IPv4 listener in 0.287 seconds with a 250 ms stagger. Native testing did not expose the bug because its localhost mapping differed. Changing the test to use only an IP would conceal it. Add asyncio's built-in Happy Eyeballs delay under the existing open timeout and test a purposely stalled first address. This staggers TCP attempts inside one WebSocket connection attempt. It does not send an additional RPC.
+
+The upstream qualification also completed authentication and failure checks in the isolated simulator. With trusted clients disabled, unauthenticated one-shot and follow exited 4 on real Moonraker's post-upgrade denial. Synthetic API key and bearer credentials each completed a script. When the sandbox Klippy process stopped during an active candidate request, it exited 6 as unknown. A subsequent request against offline Klippy exited 5 as a definite rejection. The fixture recipe is in `docs/UPSTREAM-SIMULATION.md`. After the dual-stack change, keep the package source comparison explicit and rerun integration where practical.
+
+## 2026-12-05 21:35 UTC — Freeze the integration candidate
+
+Added the 250 ms TCP fallback and a regression with a synthetic dual-stack resolver, a deliberately stalled IPv6 attempt, and a functioning IPv4 loopback peer. The first focused check mixed an older scratch tests package with the live checkout and unittest stopped at discovery. Repeated from a single disposable snapshot, all three client tests passed, including the new case. The docs describe the one-argument contract, redirected console behavior, credentials, output recovery, and measured upstream scope. Next, qualify the committed candidate on native Python, both emulated ARM userspaces, and the pinned simulator.
+
+## 2026-12-05 21:37 UTC — Complete native and pinned upstream verification
+
+Exact implementation commit `ca420e5` built a platform-independent wheel and an sdist. All 47 installed tests passed on native Linux x86-64 CPython 3.10.22, 3.11.18, 3.12.16, 3.13.18, and 3.14.4, plus a separate 3.14.4 environment with the pure-Python websockets 16.0 wheel. A fresh pip installation from the sdist passed all 47 tests, `pip check`, and Bash help and version invocations. The source archive included the direct tests and simulator documentation.
+
+The isolated real Moonraker and software MCU matrix also passed again with an installation from the exact commit. All 180 synchronous broadcast markers preceded the matching replies across 60 scripts. A scheduled marker arrived 250.6 ms after its reply. The default dwell completed in 31.90 seconds and the 0.3-second deadline preserved an unknown outcome with exactly one recorded submission. Synthetic key and bearer authentication passed. Actual backend loss and pre-dispatch rejection produced exits 6 and 5, respectively. The ARM sessions are still running. Next, assemble the report with those results identified as pending until their logs return.
+
+## 2026-12-05 21:39 UTC — Confirm an open-pipe limitation on the exact candidate
+
+Repeated the baseline backpressure experiment against the installed `ca420e5` wheel using only loopback. The mock supplied a 131,072-character broadcast followed by a matching success, while the pipe's read side remained open without reading. With a 0.1-second configured deadline, the CLI was still blocked at 0.35 seconds. It exited 0 after the consumer drained 131,073 bytes. Broken-pipe recovery and a live blocked pipe are distinct. A bounded asynchronous writer with a documented buffer policy is the next design task. This sprint keeps synchronous output and records the limitation.
+
+## 2026-12-05 21:40 UTC — Close the ARM emulation gate and prepare delivery
+
+The exact candidate passed all 47 installed tests with zero skips on each emulated Linux target. ARMv7 took 155.922 seconds and ARM64 took 164.932 seconds. Both used CPython 3.13.18, pure-Python websockets 16.0, QEMU 10.2.1, PRoot 5.4.0, and loopback-only Bubblewrap isolation. Bash entry point, PTY, signal, TLS, and dual-stack tests passed. Both passed dependency checks. These are emulated userspace results on the x86-64 host kernel. Native ARM, macOS, and physical printer acceptance remain open.
+
+Reviewed the sanitized report for the supplied findings, exact candidate, executed verification, limits, and next direction. The only external artifact to deliver is that report. The connected personal account resolved the specified Klipipe folder and the report is ready for upload and readback.
+
+## 2026-12-05 21:40 UTC — Verify report delivery and close the sprint
+
+The sanitized Markdown report uploaded to the specified Klipipe Google Drive folder through the connected personal account. Metadata readback confirmed the file and parent, and a raw readback was byte-for-byte identical to the 8,671-byte local report. The Drive file ID is `13h2S2e_keWQV7fNM2JijE8Jig11v2GS4`.
+
+The current Sara mode, GSO, Engineering Operations, and Engineering Continuity notes could not be retrieved through the available Mem tools. Work followed the supplied repository and host boundaries. The earlier ZIP remains untracked. The follow-up is to design bounded stdout buffering and then qualify native ARM and macOS. This sprint stops at local implementation, verification, and report delivery.
+
+
+## 2026-12-05T22:23:53Z — Open development sprint 3
+
+The live checkout is Hephaestus, branch main at documentation commit `d0249ec`, with implementation commit `ca420e5` immediately before it and no configured remote. The working tree already has a ZIP rule in `.gitignore`, two untracked ZIPs, and the ignored Sprint 2 ZIP. Those are outside this iteration and will be preserved. Python 3.14.4 is available.
+
+The review points to a live unread pipe blocking the asyncio loop, a difference between RPC completion and machine behavior, and local-input validation gaps. First reproduce the baseline behaviors and inspect the upstream transport and command semantics. Verification will use loopback mocks, disposable environments, and an isolated software MCU where practical. No physical equipment or documentation repository is in scope.
+
+
+## 2026-12-05T22:26:46Z — Choose bounded output and explicit input semantics
+
+The exact 0.2.0 loopback baseline stayed blocked for over 1.4 seconds with an unread pipe after a one-second deadline, SIGINT, SIGTERM, and peer closure in follow mode. Closing stdin produced a traceback. An interactive launch first sent its read-only authorization probe. An invalid UTF-8 byte was forwarded as U+DCFF in a one-shot script, while interactive input executed the preceding valid line and rejected the invalid one. A peer that withheld Pong observed the local client send Close 1011 at about 40 seconds. The CLI incorrectly described that as peer closure. The IPv6 test also reproduced the review failure under a forced unsupported address family even though the RPC completed over IPv4.
+
+Choose bounded asynchronous delivery of stdout and diagnostics. A dedicated raw-write worker per stream avoids changing inherited open-file-description flags, keeps asyncio deadlines and signals runnable, and avoids a blocked Python buffered file lock at interpreter exit. A bounded queue and a bounded final drain make possible console-output loss explicit while the WebSocket continues to receive any outstanding result. A worker already blocked in a kernel write can remain blocked until CLI exit. Do not join it on the event loop. Also validate input before connecting where possible, require UTF-8, distinguish locally initiated keepalive closure, and keep RPC messages and codes separate in JSON. Certify rejection-before-dispatch only where upstream evidence is explicit. Avoid classifying command success with global console text.
+
+The private software simulator confirmed that ordinary queued shutdown differed in timing from the dedicated upstream stop interface. Keep Klipipe a normal G-code client and document both the queue and the limited meaning of an RPC result. Next implement the stream and input changes, then run targeted loopback regressions.
+
+## 2026-12-05T22:29:11Z — Implement the first stream candidate
+
+Stdout and stderr now each have a raw descriptor writer, with 4 MiB and 1,024 records of pending data per stream, a one-second normal drain, and a shorter signal drain. The receive task remains independent. Output failure while a request is active does not cancel that RPC. An intentional terminal drain may lose queued data if a consumer stops reading. This is reported separately from the RPC result. The design preserves descriptor flags, including when stdout and stderr share a pipe.
+
+The first installed candidate passed seven focused backpressure tests on CPython 3.14.4 and websockets 16.0. They include deadline, signals, merged streams, follow closure, exact RPC completion with stalled presentation, and blocking flags on inherited pipes and PTYs. The installed baseline keepalive probe sent Ping around 20 s and its own Close 1011 around 40 s, then printed the old peer-attributed diagnostic at 41.159 s. The IPv6 regression passed with unsupported IPv6 socket construction across CPython 3.10 through 3.14.
+
+The software simulator distinguished two shutdown phases. In the confirmed case, an active script returned OK after its M400 wait was interrupted, while the machine state was shutdown. Stopping earlier in the example script produced an RPC error. This empirically rules out treating a bare OK as a machine-state check. Next add input and schema regressions and test the integrated candidate.
+
+
+## 2026-12-05T22:31:07Z — Verify the first full candidate and upstream baseline harness
+
+The first wheel snapshot passed 59 installed tests on CPython 3.14.4 in 16.454 seconds. The subsequently added eighth output test passed separately by filling an unread follow pipe with valid notification frames and observing the buffer-limit exit. Independent checks confirmed closed stdin is rejected without opening a connection, invalid one-shot stdin and argv never submit, and interactive UTF-8 validation stops before the invalid line after earlier accepted input.
+
+The candidate's real default keepalive loopback probe withheld Pong. It observed Ping at 20.109 seconds and locally initiated code 1011 at 40.127 seconds. The process exited 3 at 41.164 seconds and correctly identified a client keepalive timeout. The one-second output drain is separate from the RPC deadline. Consequently the user can see a timeout diagnostic while the process still makes a bounded delivery attempt, or receive only the exit status if diagnostics are also unavailable.
+
+The executable integration harness passed against a fresh archive of `d0249ec`. It reproduced continued execution after an unknown command and after error-formatted text, partial effects before a definitive RPC error, and post-stop RPC OK with concurrent machine shutdown. Its initial dependency installation exposed a missing build-time packaging pin. Adding that pin made the standalone runner pass. The integration process used CPython 3.12.16, GCC 15.2.0, Bubblewrap 0.11.1, uv 0.13.6, websockets 16.0 and Tornado 6.5.8. Next update the documented contract, review the code and harness, then commit and qualify the exact candidate.
+
+
+## 2026-12-05T22:33:03Z — Freeze the v0.3.0 implementation for exact qualification
+
+Updated the public contract for strict UTF-8, OS argument limits, literal-loopback cleartext credentials, separate RPC and output deadlines, and useful distinctions between an RPC result and machine state. A specific authorization or offline rejection can carry `dispatch: rejected` in JSON. General definitive failures retain their exit codes and may have partial effects. The committed runner is explicitly scoped to an isolated simulator with pinned dependencies and passes Bash syntax and ShellCheck. The cleartext override warning gets a bounded stderr delivery attempt before opening the connection.
+
+All eight dedicated backpressure tests have passed together in a disposable installed snapshot. Implementation and tests are ready for an exact Git archive build. Stage only sprint changes. The existing ignore rule and ZIPs remain outside the commit. Next run native, emulated ARM, and pinned real-process checks on the committed candidate.
+
+
+## 2026-12-05T22:35:20Z — Verify native and simulator gates, investigate ARM errors
+
+Exact implementation commit `94fd87b` passed all 60 installed tests on Linux x86-64 CPython 3.10.22, 3.11.18, 3.12.16, 3.13.18 and 3.14.4. The pure-Python websockets 16.0 wheel also passed 60. A fresh install from the source distribution passed all 60, dependency checks, and Bash version/help. The sdist contains the runner and all three integration manifests. Build tools were build 1.3.0, packaging 26.4, setuptools 82.0.1 and wheel 0.46.3.
+
+The committed runner passed against the exact implementation. The software fixture reproduced continued scripts after unknown and error-formatted console text, possible partial effects on a definitive 400, JSON pre-dispatch rejection for verified offline and auth cases, and unknown outcome after an in-flight backend loss. The ordinary shutdown command waited 2.796 seconds. The separate upstream stop replied in 0.004 seconds, and a script waiting in M400 returned OK with the simulator in shutdown. An additional real-process probe kept a 4,096-byte pipe unread. Matching success remained known and exited 1 after the output drain at 1.531 seconds. A 0.2-second RPC deadline exited 6 at 1.624 seconds after the separate drain. Both commands were sent once and a passive peer saw the marker.
+
+Both ARM guests installed v0.3.0 and began the suite. Initial output includes descriptor test errors in both guests and a merged-stderr interrupt error on ARM64. Do not count those matrices as passed. The isolated runner is collecting tracebacks and separating test assumptions from product behavior. The intended Drive folder and its Projects parent have been verified through the specified personal connection. Draft the report while ARM triage runs.
+
+
+## 2026-12-05T22:38:17Z — Narrow the ARM qualification failure
+
+The first parallel exact ARM runs finished red. Both timed out waiting for a readable descriptor in the inherited-flags cases. ARM64 also timed out waiting for the merged-pipe test to become readable. ARMv7 recorded a cleartext-fixture child signal 11 after the synthetic key had already been received. Targeted replays with the same installed wheels and original five-second guard passed both stream methods on each guest. This suggests a load or emulation sensitivity but does not explain the signal or qualify the full suites. Run the exact suite serially and keep failed-run evidence.
+
+A supplemental rerun of Sprint 2 upstream gates on the exact candidate also passed. All 180 immediate markers arrived before their replies across 60 scripts. The scheduled marker arrived 250.5 ms after its reply. The long dwell completed in 31.91 seconds and the short explicit deadline returned unknown without replay. The Basic Memory fallback search did not locate the four canonical notes. The dedicated Mem tools were absent. Continue using the explicit assignment and the available repository guidance.
+
+
+## 2026-12-05T22:40:17Z — Preserve exact serial ARM evidence
+
+The ARMv7 serial run has passed all eight backpressure methods, including the four pipe and PTY flag combinations, and continues with the full suite. The isolated cleartext fixture also passed separately. The first signal-11 run produced no core and the failing assertion did not retain child stderr. Its cause remains unassigned. The serial runner enables Python faulthandler for evidence while leaving the exact wheel, test files, and timeout guard unchanged.
+
+The exact installed keepalive comparison finished. Under the same loopback probe, both packages exited 3 after about 41.2 seconds. The exact candidate correctly attributed its own Close 1011 to a keepalive ping timeout. The report draft is local, and the requested Drive folder has no file with its prospective name. Complete the serial verification before uploading the report.
+
+
+## 2026-12-05T22:41:34Z — Complete the serial ARMv7 run
+
+The exact ARMv7 suite passed all 60 tests in 171.339 seconds with its original checks and timing guards. The cleartext test and the descriptor cases that failed in the parallel run all passed. This is a successful serial result on emulated userspace. The initial signal-11 and timeout evidence remains part of the qualification history, and the signal's cause is still undetermined. The ARM64 serial run has started and has passed its early backlog and peer-closure tests. Keep the report local until that run stops.
+
+
+## 2026-12-05T22:44:13Z — Monitor the remaining ARM64 gate
+
+The serial ARM64 suite has passed the eight backpressure methods, the inherited descriptor-flag cases, and the merged-stream signal case that failed in the parallel run. The cleartext, interactive, and ordinary timeout checks have also passed. The TLS test is in progress and the final count has not posted. The report and local changeset remain staged for completion only after the result. The pre-existing ZIPs and ignore edit remain separate.
+
+
+## 2026-12-05T22:44:50Z — Close serial ARM verification and prepare the report for delivery
+
+The unchanged exact ARM64 suite passed 60 of 60 in 179.552 seconds, with zero skips, as did ARMv7 in its preceding serial run. Both used CPython 3.13.18, PRoot 5.4.0, QEMU 10.2.1, pure-Python websockets 16.0, and OpenSSL 3.0.22. Faulthandler was enabled in the serial environment. The report includes both initial failed parallel runs, the full serial results, and the remaining limitations. No native ARM or macOS execution is claimed.
+
+The sanitized report is ready for upload to the verified Projects / Klipipe folder. The preceding entry's staging language described report preparation. No report was Git-staged or uploaded while the ARM64 gate was pending.
+
+
+## 2026-12-05T22:45:27Z — Verify report delivery and close Sprint 3
+
+The sanitized Markdown report was filed in Projects / Klipipe through the specified Techbenders personal connection. Readback confirmed its Drive ID `1DC3fi2mTUUhrk10OqFDcaiTOaj4wTAR_`, Markdown MIME type, and requested parent folder. The checksum and 8,688-byte size matched the local file.
+
+The follow-up recommendation is to qualify a second upstream pair and native targets, then explore separate machine-state queries for stronger automation evidence. The serial ARM acceptance and first-run failures remain recorded independently. No code or tests changed after the exact candidate was qualified. Close this iteration with the report and journal commit and leave unrelated packaging files outside it.
+
+
+## 2026-12-05T23:14:20Z — Open development sprint 4
+
+Hephaestus is on main at report commit `a33ae62`, following implementation `94fd87b`, with Python 3.14.4 and no Git remote. The existing ignore changes and earlier ZIP archives are outside this sprint and will be preserved. The high-volume output regression is the acceptance gate. Begin by reproducing delivery under a fast consumer and a briefly delayed reader, and distinguish local presentation failure from the result of the submitted RPC. Keep the improved deadlines, signal handling, and no-replay behavior. Verification will stay on loopback or in a private software-MCU fixture.
+
+## 2026-12-05T23:17:13Z — Reproduce the regression and choose byte-accounted output
+
+Exact v0.3.0 loopback runs with 3,600 numbered records lost output through a fast pipe, a regular file and /dev/null. A pipe run retained 76 text lines and a separate JSON run retained 90 console events with no result. Every run submitted one script, received matching OK, and closed normally. With a reader that started after two seconds, baseline exited before the reader began and left partial output. This isolates presentation loss from the printer RPC.
+
+The 1,024-record cap treats many small records as overload, and the receive loop can see stale delivery counts until queued event-loop callbacks run. The one-second final drain also expires while a delayed consumer may still recover. Raising the record limit would retain both mechanisms. Blocking the WebSocket reader on stdout would couple request reception to the consumer again. Use coalesced, byte-bounded output and account for successful kernel writes in the worker. Allow a three-second no-progress drain with a twelve-second ceiling for normal results, and preserve short fixed grace after an RPC deadline or signal.
+
+Retain the admitted prefix on overflow and reserve space for the ordered JSON result. Mark incomplete output explicitly and use structured stderr fallback if stdout cannot deliver the result. A failed or jointly unread diagnostic descriptor can still leave only the exit status. Verify exact ordered delivery for fast destinations above the old cap, a reader delayed two seconds, and real backlog exhaustion. Use more than 3,000 numbered markers on the private software MCU. ARM lifecycle testing is investigating an unconfirmed hypothesis.
+
+The first attempt to append this checkpoint used a shell heredoc and hit a /tmp quota error. This entry is written via a direct workspace edit. Use the workspace filesystem for new disposable builds where possible and reclaim only known stale scratch artifacts if necessary. Next implement the queue, result handling, and drain changes.
+
+## 2026-12-05T23:18:41Z — Implement bounded batching and verify the real baseline
+
+The candidate queues up to 4 MiB of bytes in coalesced chunks, with a separate 64 KiB reserve for a result. Its raw-write workers update cumulative delivered offsets directly and do not need a callback for each record. Drain waits for a captured offset, so later interactive broadcasts cannot extend its target. Overflow retains queued output, and result delivery to stderr is a separate fallback when stdout cannot flush. Healthy shutdown gets a brief bounded wait for worker cleanup without joining a worker blocked in a syscall.
+
+The pinned simulator independently reproduced v0.3.0 loss for 4,096 markers. The passive peer got all markers, while Klipipe delivered 2,052 to a fast pipe and 894 to a regular file, exited 1, and omitted the JSON result. Three subsequent exact baseline repetitions passed both destinations. This confirms an intermittent presentation defect. Quota headroom was recovered by removing redundant agent-owned scratch and cache copies. Next build an installed candidate snapshot and run the regression suites.
+
+## 2026-12-05T23:21:08Z — Pass the candidate regressions and probe the boundary
+
+An installed v0.4.0 snapshot passed all 66 tests. The separately updated output suite passed its six cases, including exactly 205,000 text bytes across 1,000 records and a two-second delay, true overflow with a retained prefix and incomplete result, and closed-stdout fallback. A large loopback probe delivered 10,000 ordered JSON console records and its result, 2,530,060 bytes, in 0.622 seconds. An exploratory 50,000-record pipe case reached the real byte cap and exited 1 with the RPC still known. That probe hosted both the WebSocket producer and downstream reader on one event loop. Compare a separate pipe reader and a regular file before drawing a throughput conclusion. Keep the byte limit rather than promising unbounded delivery.
+
+The ARM lifecycle comparison has 108 passing trials across direct QEMU and the isolated PRoot runner, including controls without the Sprint 3 workers and with a diagnostic join. That evidence has not reproduced or explained the prior signal 11. The report destination resolved to the named Klipipe folder. Next check the large independent sinks and review the documented output contract.
+
+## 2026-12-05T23:22:39Z — Freeze the measured candidate for qualification
+
+With the reader in a separate cat process, the 50,000-record JSON probe delivered 12,650,060 bytes in 3.012 seconds. A regular file delivered the same sequence in 2.925 seconds. Both exited 0, with every record in order, one final completed event and one submission. The previous same-loop probe reached actual buffer occupancy when the test producer and consumer shared scheduling. This is why verified throughput and the bounded backlog policy are reported separately. The provisional private-MCU run also passed all 4,096 ordered markers into each fast destination with a matching final event.
+
+The eight Sprint 3 backpressure tests remain in the suite. The six new tests cover 3,600-record fast delivery, two-second delayed readers, overflow, and exit/result fallback. One targeted forced-cancellation check verified known success and definitive failure can report correlated JSON on stderr during interrupted output drain. Fallback clips only unusually long diagnostic detail so it leaves room for outcome metadata. The ARM lifecycle retry observed an allocator abort in a diagnostic wrapper under traced emulation. That is a different signal and path from the old ARMv7 incident, and is not evidence of the old cause. Next qualify the committed source on native Python, both emulated targets and the pinned real simulator.
+
+## 2026-12-05T23:24:57Z — Verify exact simulator delivery and prompt blocked-pipe termination
+
+Exact implementation `fe86600` passed the full pinned simulator runner. Both fast destinations delivered 4,096 ordered JSON console events and one terminal completed record, exit 0, empty stderr. With a separate 4,096-byte pipe unread for 2.002 seconds, the exact installation delivered the entire 319,548-byte stream after reading resumed. The scratch Moonraker store recorded one submission.
+
+The exact Linux installation also delivered all 50,000 numbered records into both an independently drained pipe and a regular file with one result, exit 0, and empty stderr. With stdout held unread, a one-second deadline exited 6 in 1.245 seconds. SIGINT and SIGTERM exited 130 and 143 in 0.245 and 0.244 seconds after delivery. The loopback peer recorded one script per run and stderr supplied the JSON unknown result.
+
+The emulated ARMv7 suite recorded one error in the pre-existing unread-follow overflow test. Its five-second guard includes startup and the new intentional three-second output drain. Wait for the traceback and a targeted timing check before deciding whether the test needs a distinct cleanup budget. Native matrix is running. The requested canonical notes were not available through Mem, and the scoped Basic Memory fallback had no matching titles.
+
+## 2026-12-05T23:26:27Z — Complete native qualification and prepare report evidence
+
+Exact `fe86600` passed all 66 tests on Linux x86-64 CPython 3.10.22, 3.11.18, 3.12.16, 3.13.18, and 3.14.4. It also passed 66 with a pure-Python websockets 16.0 wheel, and 66 after reinstalling from the sdist in a fresh pinned environment. The source archive contains the real runner, manifests, and six new tests.
+
+The lifecycle experiment finished with 143 of 144 CLI stress trials passing across three variants and two emulation setups, in addition to focused smoke trials. The sole new failure was a signal 6 allocator abort in a diagnostic join-wrapper under PRoot. It did not authenticate to the mock. A no-Klipipe, no-worker traced control passed 96 of 96. None reproduced the original signal 11 or explains it. Draft the report locally with the ARM matrix still open. Verified Klipipe's Projects parent and confirmed the prospective Drive report name is unused.
+
+## 2026-12-05T23:28:09Z — Separate the overflow fixture's startup and cleanup budgets
+
+The exact ARMv7 suite finished in 244.057 seconds with 65 passes and one harness timeout. Its traceback is at the five-second subprocess communication guard in the never-read follow test. The six new output-volume cases all passed. The fixture starts that timer before the child opens a socket or the mock offers its six-megabyte burst. The implementation now intentionally attempts up to three seconds of drain after output loss, plus separately bounded connection and diagnostic cleanup. The test should observe the peer offering the burst before timing final process cleanup. Keep stdout unread and preserve the required exit status and overflow diagnostic. This is a fixture-only adjustment. The original ARM64 run continues unchanged for evidence.
+
+
+## 2026-12-05T23:30:07Z — Verify the amended fixture on native Python
+
+Test-only commit `f22d4af` leaves the package and integration sources identical to `fe86600`. The amended full suite passed 66 of 66 on CPython 3.14.4 with the exact installed wheel. The changed fixture passed separately on CPython 3.10 through 3.13 and with pure-Python websockets on 3.14. It still verifies exit 1, the overflow diagnostic, and a permanently unread stdout. Native isolated runtime for that case was about 3.23 seconds. The original ARM64 run is still completing and targeted emulated repeats of the amended test remain pending. Report delivery stays on hold until they return.
+
+
+## 2026-12-05T23:33:00Z — Complete split ARM verification and prepare report delivery
+
+The original ARM64 suite completed 65 of 66 in 237.943 seconds with the same five-second guard as its sole error. Both emulated guests passed the exact amended test against the unchanged runtime. Instrumented repeats confirmed exit 1 with the expected diagnostic after 3.181 seconds on ARMv7 and 3.206 seconds on ARM64 from burst offer. The old end-to-end guard saw 5.284 seconds and 5.390 seconds, respectively. The report distinguishes the initial full suites from the targeted fixture reruns. No native ARM or macOS test is claimed.
+
+The report is ready for the verified Projects / Klipipe folder. It includes all five dispositions, exact revisions, and the measured limits and remaining tradeoffs. Next upload the Markdown file and verify its parent, size and checksum.
+
+
+## 2026-12-05T23:33:47Z — Verify report delivery and close Sprint 4
+
+The sanitized Markdown report was delivered to the verified Projects / Klipipe folder through the requested Techbenders account. Readback confirmed file ID `1eKAtcCFSNVEcvc3VgA457n0iihwkv8WE`, the parent folder, the 9,585-byte size, and the matching checksum. The report records both the implementation and test-only revision. The final documentation commit does not change either.
+
+The high-volume acceptance gate passed with pinned real-process and native loopback evidence. Future work should keep an independent reader in the throughput matrix and qualify another upstream pair and native platforms. The older process-exit symptom remains unassigned. Preserve the existing ZIPs and ignore edits outside this commit.
+
+## 2026-12-06T00:23:43Z — Verify the creative experiment baseline
+
+The assigned `experiment/codex` worktree was clean at accepted revision `f8c24889f33a76ba54cb1b9f77ebd09ec973d271`. The local main ref resolved to the same revision, and `pyproject.toml` declares v0.4.0. The Techbenders Drive connector resolved the supplied folder ID to Klipipe using folder metadata alone. The design pass will use the existing CLI contract, source and qualification record. Changes are scoped to the pitch and this journal.
+
+## 2026-12-06T00:24:23Z — Choose before-and-after evidence for macro authors
+
+The Sprint 3 record shows that an unknown command can coexist with a matching OK, and console broadcasts carry no source ID. Sprint 4 improved delivery without changing those semantics. Inspection of the CLI and transport found a generic, single-outstanding JSON-RPC call with a separate console callback. Moonraker's printer object query accepts a field projection and can silently omit missing fields. Klipper documents four useful modal flags and overrides under `gcode_move`.
+
+Afterimage will pair two explicitly taken read-only snapshots with an offline comparison. The operator runs the action separately through an existing tool. I chose a four-field preset over a general query language, and versioned files over a live monitor. Exact state differences can demonstrate a broken preservation assumption in a controlled trial. Concurrent changes and delayed effects remain outside that inference. The Mem lookup identified no Klipipe HQ.
+
+## 2026-12-06T00:25:13Z — Finish the Afterimage proposal
+
+The pitch specifies one preset, a deterministic offline comparison, and a software-MCU demonstration with a deliberately non-default starting value. A lost script reply stays unknown even when a later snapshot is available. The proposed adoption gate measures whether maintainers can identify and report the leaked setting using the captured evidence.
+
+Static inspection verified the requested sections and repository links. The Markdown is 8,417 bytes, SHA-256 `aeb4732ea03df23516cd1f4e880f8e5a74e4ab2143ba70b98304e2765d086d13`. Deliver that file to the verified Klipipe folder and read it back.
+
+## 2026-12-06T00:25:34Z — Verify the delivered proposal
+
+Drive readback confirmed the agent-specific filename, the supplied Klipipe parent folder, the 8,417-byte size and the SHA-256 above. The uploaded Markdown is [Klipipe Afterimage — Codex Proposal.md](https://drive.google.com/file/d/1mGeDTOLsT_Uk_CQfKAuG2gTStQi7cobA). This round ends with the proposal and journal. The software and user acceptance gates in the pitch are future work.

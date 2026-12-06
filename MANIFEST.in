@@ -1,0 +1,4 @@
+include JOURNAL.md
+recursive-include docs *.md
+recursive-include tests *.py
+recursive-include tests/integration *.sh *.txt

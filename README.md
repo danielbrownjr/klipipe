@@ -1,44 +1,97 @@
 # Klipipe
 
-> A glimpse into agentic insanity (maybe with a product at the end?)
+`klip` is a Unix CLI for the Klipper G-code console through Moonraker. It supports shell pipelines, scripts, an interactive console, and live console monitoring.
 
-**A software engineering experiment disguised as a Klipper utility.**
+## Install from this checkout
 
-Klipipe is intended to bring the Klipper console into the Unix shell through Moonraker. The underlying question, however, is a little more interesting: what happens when autonomous development agents are given an objective, room to explore, and independent technical scrutiny?
+Use Bash, Python 3.10 or newer, and a Python environment with pip and venv. The first install typically downloads the build backend and the single runtime dependency, `websockets`.
 
-## The experiment
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install .
+klip --version
+klip --help
+```
 
-- **Codex** develops the software and records its engineering decisions, experiments and results.
-- **Claude** independently reviews the work, investigates unexpected behavior and proposes directions the original developer may have missed.
-- **Sara** coordinates the project, evaluates evidence and establishes the next set of objectives.
-- **Dan** owns the project and decides where this all goes.
-- **The commentary booth** provides absolutely unnecessary motorsport commentary.
+## Use
 
-The agents are encouraged to choose their own implementation approaches. The objective is not to maximize the number of lines of generated code. It is to see whether independent investigation, iteration and verification produce a useful tool.
+The default endpoint is `ws://127.0.0.1:7125/websocket`. The examples below send G-code to the named Moonraker instance.
 
-## The alleged product
+```bash
+klip "GET_POSITION"
+echo "QUERY_ENDSTOPS" | klip
+klip < diagnostics.gcode
+set -o pipefail
+klip "GET_POSITION" | tee position.log
+klip --host printer.local "STATUS"
+klip --host printer.local --port 7125 --connect-timeout 5 --timeout 60 "STATUS"
+klip --follow
+klip --interactive
+```
 
-A small, composable terminal utility for interacting with Klipper via Moonraker. Potential capabilities include shell pipelines, console monitoring, structured output and printer-state queries.
+In one-shot mode, pass one quoted UTF-8 argument containing the entire script. Use newlines to separate commands. For larger scripts, use file redirection or a pipe to avoid the operating system's argument-size limit. With no arguments, `klip` reads redirected stdin through EOF, validates the whole script as UTF-8, and sends it in a single RPC. The script still needs to fit in memory and within the server's WebSocket limits. Follow mode prints future console broadcasts until interrupted or disconnected.
 
-A local mock-qualified prototype exists. Independent review has identified improvements and opportunities. Real-printer interoperability remains unqualified.
+Interactive mode validates and submits one non-blank UTF-8 line at a time. An invalid line stops the session and leaves later lines unsent. Earlier lines can already have run. A terminal session continues after an ordinary command error and retains exit status 5 if it then ends normally. Redirected interactive input stops on the first error. Ctrl-D exits an interactive terminal session. Ctrl-C closes the local connection in either persistent mode.
 
-**There is intentionally no implementation in this repository yet.** No downloads, installation instructions or releases are available. The local development history is being kept separate while the experiment unfolds.
+`--connect-timeout` bounds the upgrade and defaults to five seconds. The initial authorization probe in follow and interactive modes has its own five-second deadline. G-code requests wait for a result by default, including long-running commands. Use `--timeout SECONDS` to bound a script's RPC, including its send. A timeout, lost reply, or interrupt can leave G-code running on the server. The client sends each request at most once.
 
-## Further reading
+### Authentication and TLS
 
-- [Field notes](FIELD-NOTES.md) — a little history of the experiment.
-- [Product possibilities](POSSIBILITIES.md) — ideas, not commitments.
+Connections trusted by Moonraker can open without credentials. For protected connections, set either `MOONRAKER_API_KEY` or `MOONRAKER_ACCESS_TOKEN` in the process environment. The client sends an existing API key in `X-Api-Key` or an existing Moonraker JWT in `Authorization: Bearer`. Credentials require `wss://` or a literal loopback IP such as `127.0.0.1` or `::1`. The loopback exception sends credentials in cleartext to a local listener. Hostnames, including `localhost`, require TLS or an explicit `--allow-insecure-auth` override. The override attempts to print a warning on stderr before connecting. An explicit URL also supports proxy path prefixes.
 
-## Frequently anticipated questions
+```bash
+read -rs -p 'Moonraker API key: ' MOONRAKER_API_KEY
+printf '\n'
+MOONRAKER_API_KEY="$MOONRAKER_API_KEY" \
+  klip --url wss://printer.example.net/moonraker/websocket "STATUS"
+unset MOONRAKER_API_KEY
+```
 
-**Is this vibe coding?**  
-More like giving the vibes a test suite and an independent reviewer.
+TLS certificates use Python's normal trust store and hostname verification. To use a private CA, set `SSL_CERT_FILE` to a trusted CA bundle. See [Moonraker authorization](https://moonraker.readthedocs.io/en/latest/external_api/authorization/).
 
-**When will it be released?**  
-When the software is ready. The commentary department has no authority over release dates.
+### Output and exit status
 
-**Does it work?**  
-In a mock environment, yes. On a real printer, evidence pending.
+By default, stdout carries console notification text. Characters that the selected stdout encoding cannot represent are escaped. CLI diagnostics and interactive prompts go to stderr. Console messages are broadcasts from the printer and can include other clients' output. One-shot mode displays broadcasts received up to the matching RPC reply. Use follow mode for messages emitted later.
 
-**Why does a terminal utility have a commentary booth?**  
-Why doesn't yours?
+Use `--json` for newline-delimited JSON events on stdout. A console event has scope `broadcast` and no request identifier. A result event has the local JSON-RPC request ID and outcome. RPC errors use the peer's message with credential masking and store the code separately in `rpc_code`. A failed result includes `"dispatch": "rejected"` when Moonraker explicitly rejected it before sending it to Klipper. Without that field, a failure can have partial effects. A pre-submission connection failure is reported through stderr and exit status. Follow mode emits console events only.
+
+An outcome of `completed` means Moonraker replied with `"ok"`. Klipper can emit an unknown-command or error-formatted message and then continue with the next line. An OK reply can also coincide with printer shutdown. Scripts use the ordinary G-code queue, which can delay a shutdown command behind work already in progress. Klipipe has no dedicated emergency-stop function. [Moonraker printer API](https://moonraker.readthedocs.io/en/latest/external_api/printer/)
+
+Console text that matches the configured credential is masked. JSON console events mark that substitution with `"redacted": true`. Text mode prints a notice to stderr on the first substitution.
+
+```json
+{"type":"console","scope":"broadcast","text":"// Klipper state: Ready"}
+{"type":"result","request_id":1,"outcome":"completed"}
+```
+
+| Exit | Meaning |
+| ---: | --- |
+| 0 | Script completion confirmed, or clean interactive EOF with no RPC failures |
+| 1 | Local I/O failure. If stdout fails after a successful submission, stderr reports confirmed completion |
+| 2 | Invalid arguments or configuration, or empty one-shot input |
+| 3 | Session could not open or the persistent session failed outside a G-code request |
+| 4 | Authentication or authorization rejected |
+| 5 | Moonraker returned a definitive RPC failure. Earlier script lines may already have run |
+| 6 | Execution outcome unknown. Check printer state before deciding whether to issue the command again |
+| 130 / 143 | Interrupted by SIGINT / SIGTERM. An in-flight request can have an unknown outcome |
+
+Stdout and stderr are buffered independently, so a blocked reader leaves RPC reception, deadlines, and signals responsive. Output is batched by bytes. If stdout cannot keep up and reaches its 4 MiB backlog limit, Klipipe keeps the queued prefix, marks the output incomplete, and continues waiting for an active RPC. Normal stdout draining allows up to three seconds without write progress and twelve seconds total. Deadline and signal paths use a shorter best-effort wait.
+
+In JSON mode, an incomplete stream gets `"output": "incomplete"` on the result when stdout can still deliver it. If stdout cannot deliver the result, Klipipe attempts a JSON result line on stderr alongside human diagnostics. The fallback can shorten unusually long error messages. Stdout can end mid-record if the destination stalls or closes during a write. A confirmed completion with incomplete stdout exits 1. RPC errors and unknown outcomes keep their usual exit status. If both descriptors are unavailable, the exit status may be all the caller receives.
+
+## Run the qualification suite
+
+From the checkout, activate the same environment used to install `klip` and run:
+
+```bash
+python -m unittest discover -v
+```
+
+Tests launch an installed command from Bash and use ephemeral loopback listeners and a pseudo-terminal. The TLS case also uses the `openssl` command to generate a disposable certificate. It is skipped when that tool is unavailable. Run the executable [upstream simulation](docs/UPSTREAM-SIMULATION.md) for pinned Moonraker and software MCU checks. See the [architecture](docs/ARCHITECTURE.md), [Sprint 4 qualification](docs/SPRINT-4-QUALIFICATION.md), and [engineering journal](JOURNAL.md) for protocol limits and decisions.
+
+Original project code is available under [AGPL-3.0-only](LICENSE).
+
+## Project history
+
+The [field notes](FIELD-NOTES.md) record the experiment alongside the product. Its [historical archive](docs/history/README.md) includes the original documentation and both creative-control proposals.
