@@ -6,6 +6,8 @@ import math
 import os
 import re
 import stat
+import struct
+import sys
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
@@ -139,6 +141,17 @@ def _display_value(value) -> str:
     return text if len(text) <= 64 else text[:30] + "..." + text[-30:]
 
 
+def _consistent_with_rounding(start: int | float | Decimal, end: int | float | Decimal) -> bool:
+    first, last = float(start), float(end)
+    if (first < 0) != (last < 0) or min(abs(first), abs(last)) < sys.float_info.min:
+        return False
+    # For same-sign normals, the encoded integers count adjacent binary64 values
+    # even where the spacing changes at an exponent boundary.
+    first_bits = int.from_bytes(struct.pack(">d", first), "big")
+    last_bits = int.from_bytes(struct.pack(">d", last), "big")
+    return abs(first_bits - last_bits) <= 2
+
+
 def compare(before: dict, after: dict) -> tuple[str, int]:
     """Render the ordered differences and unavailable fields for two snapshots."""
     lines = []
@@ -163,6 +176,10 @@ def compare(before: dict, after: dict) -> tuple[str, int]:
             end = _display_value(last["value"])
             detail = " (difference outside display)" if start == end else ""
             lines.append(f"{name}: {start} -> {end}{detail}")
+            if field in ("speed_factor", "extrude_factor") and _consistent_with_rounding(
+                first["value"], last["value"],
+            ):
+                lines.append("  (consistent with floating-point rounding)")
     lines.append(f"{changed} changed, {equal} equal, {unavailable} unavailable")
     code = 11 if unavailable else (10 if changed else 0)
     return "\n".join(lines) + "\n", code

@@ -18,6 +18,7 @@ from .terminal import columns, compact_authority, connection_label, mobile_layou
 
 PROBE_TIMEOUT = 5.0
 SNAPSHOT_TIMEOUT = 5.0
+SNAPSHOT_RPC_MESSAGE_CHARS = 256
 FALLBACK_MESSAGE_CHARS = 1024
 
 
@@ -321,7 +322,14 @@ async def capture_snapshot(client: Moonraker, output: Output, timeout: float) ->
     except RpcError as exc:
         if exc.unauthorized:
             raise ClientError("snapshot authorization rejected", exit_code=4) from None
-        raise ClientError("Moonraker rejected the snapshot query") from None
+        # A secret that straddles the excerpt limit must be masked in full.
+        detail = output.redact(str(exc))
+        if len(detail) > SNAPSHOT_RPC_MESSAGE_CHARS:
+            detail = detail[:SNAPSHOT_RPC_MESSAGE_CHARS] + "..."
+        # JSON's ASCII representation keeps peer text on one diagnostic line.
+        excerpt = json.dumps(detail, ensure_ascii=True)
+        code = output.redact(str(exc.code)) if -(2**31) <= exc.code < 2**31 else "out-of-range"
+        raise ClientError(f"Moonraker snapshot RPC {code}: {excerpt}") from None
 
     status = result.get("status") if isinstance(result, dict) else None
     if not isinstance(status, dict):

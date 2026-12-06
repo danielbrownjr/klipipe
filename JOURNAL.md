@@ -523,3 +523,36 @@ Google Drive readback resolved the report and examples ZIP in the requested Klip
 ## 2026-12-06T19:17:20Z — Verify the draft and close local qualification
 
 GitHub readback confirmed draft PR #16 open against main with the intended title, body and issue references. Issues #4, #5 and #6 remain open. The remote implementation branch and the PR agree, and the hosted Actions run count is unchanged. This final journal update records the handoff without changing the qualified implementation, fixtures or test code. Independent review, the consolidated hosted run and human usability acceptance remain for the next authorized phase.
+
+
+## 2026-12-06T19:45:01Z — Open Afterimage independent-review remediation
+
+The clean feature/afterimage worktree, public remote branch and open draft PR #16 share b3e5524f3dcfc670c90c0264d679e4b172a9b477. The supplied disposition is approve with nonblocking recommendations. All four current canonical Sara and workflow references resolved.
+
+Dan selected AI-01 option B: preserve exact comparison and add a rounding annotation. AI-02 through AI-04 cover simulator provenance, rejected snapshot diagnostics and the alternatives-dependent toolchain. AI-05 is accepted without changing exit 2. Next inspect the retained evidence, design numerical boundary cases, and reproduce the toolchain concern without changing host configuration.
+
+
+## 2026-12-06T19:47:06Z — Choose the display-only rounding threshold
+
+The hexadecimal binary64 encodings confirm one representable step between `0.55` and `0.5500000000000002`, zero steps between the distinct decimal values `1` and `1.0000000000000001`, and two steps between `0.9999999999999999` and `1.0000000000000002`. Python documents `struct.pack` in standard mode as using IEEE 754 binary64 for the `d` format.
+
+Annotate an exact change in either factor if the rounded binary64 values are same-sign normal numbers no more than two representable steps apart. Encoded step counts work across exponent boundaries where the spacing changes. Two steps give limited room for representation and nearby arithmetic rounding. A relative/absolute tolerance would hide or conflate observed differences, and using one value's ULP as a fixed unit would make the boundary asymmetric. Exclude zero and subnormals because proximity there is weak evidence of a small relative disturbance. Counts, availability precedence, exit status, and the original numeric displays stay exact. Next implement the post-comparison hint and verify the inclusion and exclusion boundaries.
+
+
+## 2026-12-06T19:48:21Z — Verify numerical boundaries and retained simulator provenance
+
+The sixteen snapshot tests passed on native Linux. Coverage includes exact decimals in the same binary64 slot, two and three steps across powers of two in both directions and signs, zero, subnormals, material changes, and an annotated change alongside unavailable evidence. The first run exposed a display-length assertion that omitted the new fixed annotation line. The existing numeric abbreviation remains in place and the test now checks the bounded combined output. A worked fixture preserves both independent-review values and exit 10.
+
+Recovered the previous fresh wheel install's direct URL metadata, scratch launch script, both probe logs and SHA manifests. The wheel SHA-256 is `3b5394b307df9fd6b101140c9cf9548a1da12fa539db3cb53124df4249522bf1`. All nine wheel and installed modules match `d7176e3`, and the scratch launcher mounted the wheel-installed environment read-only. The committed source-archive runner did not drive those historical runs. The amended report will state the recovered procedure and separate it from the new source-runner qualification.
+
+The new rejection tests reproduced the old generic message and distinct authorization exit before the CLI change. The prospective implementation redacts the full message before clipping, encodes an ASCII excerpt to preserve line/terminal boundaries, and bounds the rendered RPC code. Next verify the focused CLI suite and the minimal toolchain change, then build the exact source revision in disposable directories.
+
+
+## 2026-12-06T19:49:16Z — Verify the installed preview before building the exact candidate
+
+The installed preview wheel passed all 30 focused snapshot and CLI tests on CPython 3.11.18 in 9.590 seconds. The error cases observed one read-only query, empty stdout and the expected authorization or query exit. A secret crossing the diagnostic clip boundary was masked. The excerpt rendered newlines, escape sequences, bidi controls and C1 controls visibly, and an oversized RPC code stayed bounded. The initial cache-only dependency install failed because uv did not have websockets 16.1.1. A pinned fetch into a disposable cache populated the exact version and the preview passed. Verified the two existing Drive files by folder, names and checksums before preparing their updated content. Next qualify the committed candidate and both simulator probes.
+
+
+## 2026-12-06T19:49:58Z — Verify alternatives portability before exact qualification
+
+On this host the system GCC and Python3 aliases resolve directly. The synthetic Ubuntu-shaped Bubblewrap overlay reproduced exit 127 for both aliases under the previous mount view. The implemented resolver created exactly the two required symlinks to already read-only executables under `/usr`, including a chained GCC alternate, and left a neighboring host configuration file unexposed. In the corrected view GCC built a trivial program and Python3 imported the standard library. Nested user namespaces were unavailable inside the overlay, so the reproduction and correction used sibling isolated views. Shell syntax and diff checks passed. Record the product, exercise, tests, and runner together as the candidate, then verify both pinned upstream probes and both distributions from its Git archive.

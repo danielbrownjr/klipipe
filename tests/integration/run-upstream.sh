@@ -29,8 +29,30 @@ if [[ $(uname -s) != Linux || $(uname -m) != x86_64 || $(id -u) == 0 ]]; then
     printf '%s\n' 'A non-root Linux x86-64 environment is required' >&2
     exit 2
 fi
-for tool in bwrap gcc git ip make uv; do
+for tool in bwrap git ip make uv; do
     command -v "$tool" >/dev/null || { printf 'Required: %s\n' "$tool" >&2; exit 2; }
+done
+
+# Follow only the system tool aliases used by the pinned Klipper build.
+# Recreate an alternatives hop in the sandbox without mounting host /etc/alternatives.
+toolchain_links=()
+for tool in gcc python3; do
+    path="/usr/bin/$tool"
+    if ! target=$(readlink -e -- "$path") || [[ "$target" != /usr/* || ! -x "$target" ]]; then
+        printf 'Required: %s resolving to an executable under /usr\n' "$path" >&2
+        exit 2
+    fi
+    while [[ -L "$path" ]]; do
+        if [[ "$path" == /etc/alternatives/* ]]; then
+            toolchain_links+=(--symlink "$target" "$path")
+            break
+        fi
+        link=$(readlink -- "$path")
+        if [[ "$link" != /* ]]; then
+            link="${path%/*}/$link"
+        fi
+        path=$(realpath -ms -- "$link")
+    done
 done
 
 suite=$(cd "$(dirname "$0")" && pwd)
@@ -44,13 +66,15 @@ for namespace in net pid mnt user; do
     host_namespaces+=("$(readlink "/proc/self/ns/$namespace")")
 done
 bwrap --unshare-all --ro-bind /usr /usr --symlink usr/bin /bin \
-    --symlink usr/lib /lib --symlink usr/lib64 /lib64 --proc /proc --dev /dev \
-    -- /bin/true
+    --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
+    --dir /etc --ro-bind-try /etc/ld.so.cache /etc/ld.so.cache "${toolchain_links[@]}" \
+    --proc /proc --dev /dev \
+    -- /bin/bash -c '/usr/bin/gcc -dumpfullversion >/dev/null && /usr/bin/python3 --version >/dev/null'
 
 bench=$(mktemp -d /tmp/klipipe-integration.XXXXXX)
 printf 'Workspace: %s\nKlipipe: %s\nKlipper: %s\nMoonraker: %s\n' \
     "$bench" "$revision" "$klipper" "$moonraker"
-printf 'Toolchain: %s, %s, GCC %s\n' "$(bwrap --version)" "$(uv --version)" "$(gcc -dumpfullversion)"
+printf 'Toolchain: %s, %s, GCC %s\n' "$(bwrap --version)" "$(uv --version)" "$(/usr/bin/gcc -dumpfullversion)"
 export UV_CACHE_DIR="$bench/cache" UV_PYTHON_INSTALL_DIR="$bench/python"
 
 checkout() {
@@ -87,6 +111,7 @@ bwrap --unshare-all --new-session --die-with-parent --clearenv \
     --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
     --dir /etc --ro-bind /etc/passwd /etc/passwd --ro-bind /etc/group /etc/group \
     --ro-bind /etc/os-release /etc/os-release --ro-bind-try /etc/ld.so.cache /etc/ld.so.cache \
+    "${toolchain_links[@]}" \
     --proc /proc --dev /dev --tmpfs /tmp --dir /run --dir /sys \
     --bind "$bench" "$bench" --chdir "$bench" \
     --setenv PATH /usr/bin:/bin --setenv LANG C.UTF-8 --setenv HOME "$bench/home" \

@@ -201,17 +201,84 @@ class AfterimageCliTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(SECRET.encode(), stderr)
         self.assertNotIn(b"Traceback", stderr)
 
-    async def test_snapshot_classifies_and_sanitizes_rpc_errors(self):
-        for rpc_code, message, expected in ((-32602, "Unauthorized", 4), (403, SECRET, 4), (503, SECRET, 3)):
+    async def test_snapshot_keeps_rpc_authorization_rejections_generic(self):
+        for rpc_code, message in ((-32602, "Unauthorized"), (403, f"private detail {SECRET}")):
             with self.subTest(rpc_code=rpc_code):
                 async def answer(socket, request):
                     await reject(socket, request, rpc_code, message)
 
                 async with snapshot_peer(answer) as (url, requests):
-                    code, out, err = await self.invoke("--url", url, "--snapshot", "modes")
-                self.assertEqual((code, out), (expected, b""))
+                    code, out, err = await self.invoke(
+                        "--url", url, "--snapshot", "modes", env={"MOONRAKER_API_KEY": SECRET},
+                    )
+                self.assertEqual((code, out, err), (4, b"", b"klip: snapshot authorization rejected\n"))
+                self.assert_one_query(requests)
+
+    async def test_snapshot_prints_useful_rpc_code_and_ascii_safe_diagnostic(self):
+        secret = 'rpc-private-"quote"\\path'
+        message = f"Printer object unavailable {secret}\n\x1b[31m\x85\u202e\u2028"
+
+        async def answer(socket, request):
+            await reject(socket, request, -32601, message)
+
+        async with snapshot_peer(answer) as (url, requests):
+            code, out, err = await self.invoke(
+                "--url", url, "--snapshot", "modes", env={"MOONRAKER_API_KEY": secret},
+            )
+        self.assertEqual((code, out), (3, b""))
+        self.assert_one_query(requests)
+        self.assert_safe_diagnostic(err)
+        for part in (
+            b"-32601", b"Printer object unavailable", b"[redacted]",
+            rb"\n", rb"\u001b", rb"\u0085", rb"\u202e", rb"\u2028",
+        ):
+            self.assertIn(part, err)
+        self.assertNotIn(b"rpc-private", err)
+        self.assertEqual(err.count(b"\n"), 1)
+        self.assertTrue(all(32 <= byte <= 126 for byte in err[:-1]))
+
+    async def test_snapshot_masks_credentials_spanning_the_rpc_message_clip_point(self):
+        # Start the whole secret 12 characters before the 256-character excerpt ends.
+        message = "Klipper rejected query. ".ljust(244, "x") + SECRET + "\x1b" * 1024 + "tail omitted"
+
+        async def answer(socket, request):
+            await reject(socket, request, 503, message)
+
+        async with snapshot_peer(answer) as (url, requests):
+            code, out, err = await self.invoke(
+                "--url", url, "--snapshot", "modes", env={"MOONRAKER_ACCESS_TOKEN": SECRET},
+            )
+        self.assertEqual((code, out), (3, b""))
+        self.assert_one_query(requests)
+        self.assert_safe_diagnostic(err)
+        self.assertIn(b"503", err)
+        self.assertIn(b"Klipper rejected query.", err)
+        self.assertIn(b"[redacted]", err)
+        self.assertIn(b"...", err)
+        self.assertNotIn(b"afterimage", err)
+        self.assertNotIn(b"tail omitted", err)
+        self.assertLess(len(err), 512)
+
+    async def test_snapshot_keeps_rpc_code_display_bounded_and_masks_matching_credentials(self):
+        for rpc_code, secret, display in (
+            (987123456, "987123456", b"[redacted]"),
+            (int("8" * 300), SECRET, b"out-of-range"),
+        ):
+            with self.subTest(display=display):
+                async def answer(socket, request):
+                    await reject(socket, request, rpc_code, "Printer status query failed")
+
+                async with snapshot_peer(answer) as (url, requests):
+                    code, out, err = await self.invoke(
+                        "--url", url, "--snapshot", "modes", env={"MOONRAKER_API_KEY": secret},
+                    )
+                self.assertEqual((code, out), (3, b""))
                 self.assert_one_query(requests)
                 self.assert_safe_diagnostic(err)
+                self.assertIn(display, err)
+                self.assertIn(b"Printer status query failed", err)
+                self.assertNotIn(secret.encode(), err)
+                self.assertLess(len(err), 128)
 
     async def test_snapshot_does_not_expose_http_upgrade_body_or_send_requests(self):
         upgrades = []

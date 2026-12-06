@@ -1,4 +1,6 @@
 import json
+import math
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -97,7 +99,58 @@ class SnapshotTests(unittest.TestCase):
         after = self.read_text(precise.replace('"value": 1}', '"value": 1.0000000000000001}'))
         self.assertEqual(compare(before, after), (
             "gcode_move.speed_factor: 1 -> 1.0000000000000001\n"
+            "  (consistent with floating-point rounding)\n"
             "1 changed, 3 equal, 0 unavailable\n", 10,
+        ))
+
+    def test_rounding_fixture_preserves_the_observed_change_and_exit_status(self):
+        directory = Path(__file__).resolve().parents[1] / "docs/examples/afterimage"
+        before = read_snapshot(str(directory / "rounding-before.json"))
+        after = read_snapshot(str(directory / "rounding-after.json"))
+        expected = (directory / "rounding-compare.txt").read_text(encoding="utf-8")
+        self.assertEqual(compare(before, after), (expected, 10))
+
+    def test_rounding_step_threshold_across_an_exponent_boundary(self):
+        one_below = math.nextafter(1.0, 0.0)
+        two_below = math.nextafter(one_below, 0.0)
+        one_above = math.nextafter(1.0, math.inf)
+        for sign in (1, -1):
+            for lower, annotated in ((one_below, True), (two_below, False)):
+                for first, last in ((lower, one_above), (one_above, lower)):
+                    with self.subTest(sign=sign, first=first, last=last):
+                        before = self.read_values(speed_factor=sign * first)
+                        after = self.read_values(speed_factor=sign * last)
+                        text, code = compare(before, after)
+                        self.assertEqual(code, 10)
+                        self.assertEqual("consistent with floating-point rounding" in text, annotated)
+
+    def test_near_zero_and_material_changes_are_not_annotated(self):
+        smallest_normal = sys.float_info.min
+        smallest_subnormal = math.nextafter(0.0, 1.0)
+        examples = (
+            (0, smallest_subnormal),
+            (smallest_subnormal, smallest_subnormal * 2),
+            (math.nextafter(smallest_normal, 0.0), smallest_normal),
+            (-smallest_normal, smallest_normal),
+            (0.55, 0.55001),
+        )
+        for first, last in examples:
+            with self.subTest(first=first, last=last):
+                text, code = compare(
+                    self.read_values(speed_factor=first), self.read_values(speed_factor=last),
+                )
+                self.assertEqual(code, 10)
+                self.assertNotIn("consistent with floating-point rounding", text)
+
+    def test_rounding_annotation_survives_an_incomplete_comparison(self):
+        before = self.read_values(speed_factor=None, extrude_factor=0.55)
+        after = self.read_values(absolute_coordinates=False, extrude_factor=0.5500000000000002)
+        self.assertEqual(compare(before, after), (
+            "gcode_move.absolute_coordinates: true -> false\n"
+            "gcode_move.speed_factor: unavailable in before\n"
+            "gcode_move.extrude_factor: 0.55 -> 0.5500000000000002\n"
+            "  (consistent with floating-point rounding)\n"
+            "2 changed, 1 equal, 1 unavailable\n", 11,
         ))
 
     def test_long_numeric_display_is_bounded_without_hiding_the_change(self):
@@ -110,7 +163,8 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(code, 10)
         self.assertIn("gcode_move.speed_factor:", text)
         self.assertIn("(difference outside display)", text)
-        self.assertLess(len(text), 230)
+        self.assertIn("consistent with floating-point rounding", text)
+        self.assertLess(len(text), 280)
 
     def test_invalid_document_cases(self):
         stamp = "2026-12-06T00:00:00Z"

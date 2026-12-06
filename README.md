@@ -61,7 +61,7 @@ klip --compare before.json after.json
 
 The `modes` preset reads `absolute_coordinates`, `absolute_extrude`, `speed_factor`, and `extrude_factor` from Klipper's `gcode_move` object. The first two are booleans. The factors are ratios, where 0.85 means 85%. Capture sends one read-only query and honors the same authentication and connection settings as the console. The query has a five-second default deadline that `--timeout` can override. A successful capture can contain unavailable fields when Klipper omits a setting or returns an invalid value. The JSON contains only the preset, schema version, local UTC capture time, and those four fields with their availability.
 
-Comparison reads two local JSON files and reports known changes and unavailable fields in fixed order. It needs neither a printer connection nor credentials. These two modes have their own output formats and cannot be combined with `--json` or a G-code argument.
+Comparison reads two local JSON files and reports known changes and unavailable fields in fixed order. Comparison is exact. Very small factor changes may carry a rounding annotation and still count as changed. Offline comparison requires only the two files. These two modes have their own output formats and cannot be combined with `--json` or a G-code argument.
 
 | Compare exit | Meaning |
 | ---: | --- |
