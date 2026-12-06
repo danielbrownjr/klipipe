@@ -471,3 +471,31 @@ The failed hosted run belongs to the earlier head. The corrected head still need
 The exact archive passed all 26 focused terminal and identity tests in 6.697 seconds. The qualification report now records the failed macOS run, source-backed teardown mechanism, Linux reproduction and recheck, and macos_only dispatch procedure for the corrected head. Drive readback matched 17,195 bytes and SHA-256 82a4123cc32c17beef2893437c4014451a24a9706563b2afbf2ed3fdc2f6723d in the existing Klipipe folder. [Verified qualification report](https://drive.google.com/file/d/12iTX2JmpFeElcyav6b6aB3OhAdL7wpds/view)
 
 Commit the qualification record, fast-forward only the existing draft branch, and verify its exact head. The native macOS run is prepared for owner coordination and has not been dispatched.
+
+
+## 2026-12-06T19:06:38Z — Open the Afterimage development sprint
+
+The public remote main and peeled v0.1.1 tag point to ccbdb241fc9be5050c67df459300bf5397867928. The reserved feature/afterimage worktree was clean at ee59e09 and fast-forwarded to the verified release tag. The original proposal refs remain separate. The main worktree has a pre-existing ignore edit and two untracked ZIPs. All four canonical Sara and workflow references resolved.
+
+The sprint covers issues #4, #5 and #6. Next read their full text and the accepted proposal, inspect the installed CLI boundary, and verify the upstream status-query shape before selecting the snapshot contract.
+
+
+## 2026-12-06T19:09:28Z — Define the offline and live contracts
+
+Read the complete bodies and comments of #4, #5 and #6 and the accepted Afterimage pitch. Current Moonraker documentation and the pinned upstream source confirm printer.objects.query supports explicit field lists and returns status by object. Missing objects or attributes can be omitted successfully. Klipper's gcode_move exposes the two mode booleans and the M220/M221 factors. Moonraker eventtime is monotonic, so use the local UTC clock for portable capture time.
+
+Use schema_version 1, preset modes, captured_at in UTC, and exactly four named fields with explicit availability. Invalid live leaf values become unavailable, while malformed response structures fail the capture. Comparison validates two bounded regular files before writing any output and reports exact decimal comparisons in stable order, with incomplete taking precedence while showing known changes. It runs before credential and endpoint setup. The live mode reuses the WebSocket with console handling disabled, sends one status query under a five-second default deadline, and never enters the script executor. Retain existing transport authorization, cancellation and output behavior. Next implement and test each boundary and prepare the isolated macro reproducer.
+
+
+## 2026-12-06T19:12:05Z — Verify the first installed Afterimage workflow
+
+The offline module passed 12 focused tests on CPython 3.11.18 and 3.14.4, including exact numeric comparison and immediate rejection of an unconnected FIFO. The installed preview wheel passed the isolated Afterimage run. Both runs began with relative coordinate and extrusion modes and non-default factors 0.85 and 0.97. The leaking macro changed speed to 0.5 and compared at exit 10. The corrected macro restored all four values and compared at exit 0. Independent Moonraker status matched each capture. The command store contained only two deliberate seed scripts and the two demo macros. Both comparisons ran after the stack stopped. The existing upstream regression suite also passed on the preview wheel.
+
+Copied the sanitized simulator captures and generated a separately identified incomplete exercise pair. Prepared the three-participant usability exercise with a five-minute target. No participants ran it in this sprint. Next check installed CLI regressions and build and qualify the exact candidate.
+
+
+## 2026-12-06T19:13:00Z — Freeze the Afterimage implementation for qualification
+
+The 11 installed CLI checks passed on the preview wheel. Mock evidence includes one authenticated projection with an open stdin, five-second default and custom deadlines, sanitized errors, interruption with no replay, and offline comparisons with an audit hook that prohibits sockets despite invalid connection settings and conflicting credentials. Added narrow help examples, regular-file precheck and a more specific local input diagnostic after the preview. The positive and incomplete transcripts are checked in with the fixture provenance.
+
+The application has no new runtime dependency. The simulator runner uses an opt-in probe and shares only its existing stack and software MCU build helpers. Next run installed suites using both distributions of the exact committed revision, and rerun the Afterimage probe on the final wheel.

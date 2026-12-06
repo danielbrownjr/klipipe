@@ -1,0 +1,1 @@
+{"schema_version": 1, "preset": "modes", "captured_at": "2026-12-06T19:10:39.167114Z", "fields": {"absolute_coordinates": {"available": true, "value": false}, "absolute_extrude": {"available": true, "value": false}, "speed_factor": {"available": true, "value": 0.85}, "extrude_factor": {"available": true, "value": 0.97}}}
