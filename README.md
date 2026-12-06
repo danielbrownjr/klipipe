@@ -2,7 +2,7 @@
 
 `klip` is a Unix CLI for the Klipper G-code console through Moonraker. It supports shell pipelines, scripts, an interactive console, and live console monitoring.
 
-## Install the v0.1.0 beta
+## Install
 
 Use Python 3.10 or newer on a Unix-like system. From a checkout, use either pip in a virtual environment or pipx for an isolated command. The installation can download the build backend and the single runtime dependency, `websockets`.
 
@@ -24,7 +24,7 @@ klip --version
 klip --help
 ```
 
-If you have the prepared wheel, replace `.` in either installer command with `./klipipe-0.1.0-py3-none-any.whl`. With pip you can also install `./klipipe-0.1.0.tar.gz`. See the [release notes](docs/releases/v0.1.0.md) for the beta scope and qualification limits.
+To install the published v0.1.0 beta from a downloaded artifact, replace `.` in either installer command with `./klipipe-0.1.0-py3-none-any.whl`. With pip you can also install `./klipipe-0.1.0.tar.gz`. See the [v0.1.0 beta notes](docs/releases/v0.1.0.md) for the published release's scope and qualification limits.
 
 ## Use
 
@@ -44,9 +44,15 @@ klip --interactive
 
 In one-shot mode, pass one quoted UTF-8 argument containing the entire script. Use newlines to separate commands. For larger scripts, use file redirection or a pipe to avoid the operating system's argument-size limit. With no arguments, `klip` reads redirected stdin through EOF, validates the whole script as UTF-8, and sends it in a single RPC. The script still needs to fit in memory and within the server's WebSocket limits. Follow mode prints future console broadcasts until interrupted or disconnected.
 
-Interactive mode validates and submits one non-blank UTF-8 line at a time. An invalid line stops the session and leaves later lines unsent. Earlier lines can already have run. A terminal session continues after an ordinary command error and retains exit status 5 if it then ends normally. Redirected interactive input stops on the first error. Ctrl-D exits an interactive terminal session. Ctrl-C closes the local connection in either persistent mode.
+Interactive mode validates and submits one non-blank UTF-8 line at a time. An invalid line stops the session and leaves later lines unsent. Earlier lines can already have run. A terminal session continues after an ordinary command error and retains exit status 5 if it then ends normally. Redirected interactive input stops on the first error. At an empty prompt, Ctrl-D exits. Ctrl-C closes the local connection in either persistent mode.
 
 `--connect-timeout` bounds the upgrade and defaults to five seconds. The initial authorization probe in follow and interactive modes has its own five-second deadline. G-code requests wait for a result by default, including long-running commands. Use `--timeout SECONDS` to bound a script's RPC, including its send. A timeout, lost reply, or interrupt can leave G-code running on the server. The client sends each request at most once.
+
+### Terminal experience
+
+Interactive sessions with terminal stdin and stderr display a compact KliPipe header after authorization, then use `klip> ` for input. Follow mode shows a header on terminal stderr. The header shows the WebSocket scheme and host when space permits, plus the port when present in the URL. A narrow pane keeps the host visible when it fits, and drops hints that would wrap. The terminal handles erase, line kill and input echo using its local settings. Live broadcasts can appear while you type. Redirect interactive stdout to a file if you want to keep that pane clear, and use `--follow` in a second pane for live output.
+
+When stderr is a color-capable terminal, cyan marks the session and prompt, yellow marks warnings and uncertain outcomes, and red marks runtime errors. Set `NO_COLOR=1` to use plain text. Klipipe also uses plain text with `TERM=dumb`, an unavailable terminal capability description, or redirected stderr. Help stays plain and adapts to the output terminal width. Console output on stdout stays suitable for files, pipes and `tee`. The `--json` option suppresses the header, prompt and styling. Terminal input echo is controlled by the terminal itself.
 
 ### Authentication and TLS
 
@@ -64,7 +70,7 @@ TLS certificates use Python's normal trust store and hostname verification. To u
 
 ### Output and exit status
 
-By default, stdout carries console notification text. Characters that the selected stdout encoding cannot represent are escaped. CLI diagnostics and interactive prompts go to stderr. Console messages are broadcasts from the printer and can include other clients' output. One-shot mode displays broadcasts received up to the matching RPC reply. Use follow mode for messages emitted later.
+By default, stdout carries console notification text. Characters that the selected stdout encoding cannot represent are escaped. CLI diagnostics, connection headers and interactive prompts go to stderr. Console messages are broadcasts from the printer and can include other clients' output. One-shot mode displays broadcasts received up to the matching RPC reply. Use follow mode for messages emitted later.
 
 Use `--json` for newline-delimited JSON events on stdout. A console event has scope `broadcast` and no request identifier. A result event has the local JSON-RPC request ID and outcome. RPC errors use the peer's message with credential masking and store the code separately in `rpc_code`. A failed result includes `"dispatch": "rejected"` when Moonraker explicitly rejected it before sending it to Klipper. Without that field, a failure can have partial effects. A pre-submission connection failure is reported through stderr and exit status. Follow mode emits console events only.
 

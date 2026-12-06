@@ -604,7 +604,7 @@ class CliTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((code, seen), (6, ["STATUS"]))
         self.assertIn("execution outcome unknown", err)
 
-    async def test_interactive_tty_shows_idle_broadcast_prompt_and_eof(self):
+    async def test_interactive_tty_with_redirects_keeps_streams_plain_and_recovers(self):
         seen = []
 
         async def handler(socket):
@@ -623,14 +623,11 @@ class CliTests(unittest.IsolatedAsyncioTestCase):
         try:
             async with moonraker(handler) as url:
                 async with self.process('exec klip "$@"', "--url", url, "--interactive", stdin=slave) as process:
-                    self.assertEqual(await asyncio.wait_for(process.stderr.readexactly(6), 5), b"klip> ")
                     self.assertEqual(await asyncio.wait_for(process.stdout.readline(), 5), b"// idle output\n")
                     os.write(master, b"STATUS\n")
                     self.assertIn(b"command failed", await asyncio.wait_for(process.stderr.readline(), 5))
-                    self.assertEqual(await asyncio.wait_for(process.stderr.readexactly(6), 5), b"klip> ")
                     os.write(master, b"GET_POSITION\n")
                     self.assertEqual(await asyncio.wait_for(process.stdout.readline(), 5), b"// position\n")
-                    self.assertEqual(await asyncio.wait_for(process.stderr.readexactly(6), 5), b"klip> ")
                     os.write(master, b"\x04")
                     out, err = await asyncio.wait_for(process.communicate(), 5)
         finally:

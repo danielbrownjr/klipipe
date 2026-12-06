@@ -308,3 +308,31 @@ The workflow uses immutable Node 24 first-party checkouts and setup actions. It 
 Release packaging assigns official version `0.1.0` and Beta metadata to the accepted internal v0.4.0 code. Added pip and pipx instructions, changelog, and release notes. The archive of experiment proposals remains in the Git tree and is pruned from the source distribution. The original qualification records keep their version labels. Product source, tests, and license remain byte-identical to the accepted implementation.
 
 Next test the exact Git archive with the installed wheel and source distribution, inspect package metadata and contents, run the pinned simulator, and compute artifact hashes. Continue qualification and delivery entries in a separate local records worktree once the release commit is frozen.
+
+
+## 2026-12-06T16:31:32Z — Open the terminal experience sprint
+
+The published v0.1.0 tag, local main and live remote main resolve to ee59e097a7bf848c8ec5236c638a2bff19de8010. The new feature/terminal-experience worktree starts there. The main worktree has a pre-existing ignore edit and two untracked ZIPs. Existing release records, proposal worktrees and the Afterimage branch remain separate.
+
+The sprint targets the terminal surface and compositor boundaries. Next inspect the current interactive reader, stdout drain, packaging and tests, and check the conventions that apply to a narrow terminal or redirected stream.
+
+
+## 2026-12-06T16:33:12Z — Choose a compact stream-aware console
+
+The existing console already reads canonical Unix stdin through the asyncio selector and races it against connection and output failures. The old prompt followed stdin alone into redirected stderr and left the interactive line open on EOF. The workflow only runs on workflow_dispatch. All four current canonical Sara and repository references resolved through Mem.
+
+Use a compact KliPipe connection header and a six-column prompt on terminal stderr. Report only the endpoint authority, omit the path, shorten the header by terminal width, and gate interactive presentation on both stdin and stderr being terminals. Follow mode needs only terminal stderr. Add grouped help with runnable examples. Use NO_COLOR and terminfo for color capability and confine semantic styling to CLI-owned text on stderr. Sources are the NO_COLOR specification and Python argparse, os and curses documentation. Keep the selector-based input and terminal driver erase/interrupt handling. Readline's blocking input path would need a separate architecture to preserve socket responsiveness, and implicit command recall adds a replay hazard. Defer custom editing, history and redraw. Next implement the presentation boundary and exercise it against PTYs and redirected streams.
+
+
+## 2026-12-06T16:35:26Z — Verify initial terminal behavior and correct narrow help
+
+The v0.1.1 candidate built as a wheel and sdist with the pinned release backend. The first preview found the raw argparse description exceeded the PTY width. Wrapping the description separately and shortening the examples fixed it. The installed CPython 3.14.4 wheel's 28-column help has no wider physical lines and reports klip 0.1.1. pip check passed.
+
+Focused installed tests passed 9 of 9. They reproduced the v0.1.0 prompt in redirected stderr and the JSON parsing failure when stderr and stdout shared the terminal. The candidate honors the narrow header, NO_COLOR, TERM=dumb, successful authorization boundary, clean redirects, terminal erase, EOF and real foreground Ctrl-C with one observed submission and exit 130. A disposable tmux pane and preview captures are in progress. Isolated upstream preflight found bubblewrap and the pinned software-MCU prerequisites. Next document behavior, finish the simulated and installed-package checks, and collect qualification evidence.
+
+
+## 2026-12-06T16:37:24Z — Freeze the v0.1.1 terminal candidate
+
+The first isolated pinned Moonraker/Klipper software-MCU run passed the existing authorization, partial effects, unknown outcome, alternative shutdown and 4,096-marker output checks. The initial 28-column tmux preview dropped the address entirely. The final header keeps the address without its scheme at that width, then falls back to connected at 22 columns. All eight focused PTY tests passed after that change. The final wheel previews confirmed the 28-column host and port, the plain narrow fallback, EOF, input editing, red error and yellow deadline diagnostics, Bash multiline input and clean JSON. Other captures were unchanged after normalizing the ephemeral port.
+
+Freeze the product code, tests and preview in the candidate commit. Build the wheel and sdist from a fresh Git archive of it and run the full installed suites. In parallel, rerun the isolated upstream probe against the updated runtime. The final report and journal will record actual results.
