@@ -287,3 +287,17 @@ The history audit found Claude co-author trailers in Witness commits `44ee157b25
 The unrelated-history merge staged GitHub main as its first parent and local implementation main as its second. README.md was the only conflict. Retained the product README, archived the three original experiment documents and both proposal snapshots verbatim, and appended the Sprint 3, Sprint 4, and creative-control entries to the continuing field notes. The original main checkout's journal was returned to its pre-assignment bytes after the opening entries were copied here. The two experimental worktrees and the unrelated ZIP and ignore edits remained in place.
 
 The candidate keeps Afterimage as the chosen direction and Witness as an alternative. Both remain proposal documents. Next commit the merge, verify each preserved blob, prepare the tree-identical Witness publication copy, and build the stacked release candidate.
+
+
+## 2026-12-06T00:42:14Z — Verify the merge and clean witness publication copy
+
+The merge is `8dc880acc88f8396f042c4080567d650aa166ea8`, with remote documentation first and the accepted implementation second. Git blob identities confirm all three archived documents and both paired pitch/journal snapshots are verbatim. Git's whitespace check flags four Markdown hard breaks in the unchanged archived README. The check passes when that exact historical file is excluded. No product source, tests, packaging or license changed in the merge.
+
+The two Witness publication commits are `2836423f590c4c2bf986c5170dec156ace175432` and `37cb54824cddbc72a1ffa8e6a8fe5991b1efbe3b`. Each copied tree matches its original, and both retain original author identity and date. The original local Witness ref remains `35f07af`, outside the publication history and verified in the bundle. Afterimage stays at `566b0d4`. Commit templates and hooks were scoped off only for the explicit local commit invocations. Next publish these two verified branch copies through SSH and read them back.
+
+
+## 2026-12-06T00:43:34Z — Verify published proposals and prepare manual CI
+
+An atomic SSH push published original Afterimage `566b0d4` and the clean Witness copy `37cb548`. SSH readback matched those branch tips and pinned main. The GitHub commit API returned the exact local messages for all three proposal commits offered for publication. Zero hosted runs were visible. Original proposal refs and worktrees remain intact.
+
+The workflow uses immutable Node 24 first-party checkouts and setup actions. It has only a manual trigger, with Linux CPython 3.10–3.15 and a current macOS job. Scratch actionlint passed. A CPython 3.15 smoke exposed a CLI incompatibility in the old build frontend. Build 1.6.1 replaced that frontend, and an installed Sprint 4 wheel then passed all 66 tests on 3.15.2. Next commit this workflow on the transition branch and prepare the release branch from that exact transition tip. Hosted CI remains unexecuted.
