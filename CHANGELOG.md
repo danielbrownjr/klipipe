@@ -2,9 +2,9 @@
 
 ## v0.1.1 (unreleased)
 
-- Show a compact KliPipe connection header and prompt on terminal stderr, with shorter hints in narrow panes.
+- Show a compact KliPipe connection header and prompt on terminal stderr, with a single startup line and a three-column prompt in panes of 40 columns or fewer.
 - Honor `NO_COLOR` and terminal capabilities for session and diagnostic styling. Help, JSON Lines and console output stay free of Klipipe color codes.
-- Group help by session, connection and output, with short examples. Finish the prompt line cleanly on terminal EOF or interruption.
+- Group help by session, connection and output, with short examples or a compact key reference. Apply terminal resizing at the next prompt and finish the prompt line cleanly on EOF or interruption.
 
 ## v0.1.0 beta
 

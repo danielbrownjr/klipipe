@@ -4,6 +4,13 @@ import os
 from urllib.parse import urlsplit
 
 
+MOBILE_COLUMNS = 40
+
+
+def mobile_layout(width: int, forced: bool) -> bool:
+    return forced or width <= MOBILE_COLUMNS
+
+
 def supports_color(stream) -> bool:
     if not stream or not stream.isatty() or os.environ.get("NO_COLOR"):
         return False

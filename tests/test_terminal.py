@@ -19,6 +19,13 @@ from .mock_moonraker import moonraker, notify, receive, reject, respond
 
 
 PROMPT = b"klip> "
+MOBILE_PROMPT = b"k> "
+WIDTHS = (24, 32, 40, 60, 80)
+HELP_FLAGS = (
+    b"--allow-insecure-auth", b"--connect-timeout", b"--follow", b"--help",
+    b"--host", b"--interactive", b"--json", b"--port",
+    b"--timeout", b"--url", b"--version",
+)
 SGR = re.compile(rb"\x1b\[[0-9;]*m")
 WAIT = 5
 # Give the command a foreground controlling terminal so VINTR is exercised by
@@ -57,6 +64,10 @@ def pending(master):
     return bytes(data)
 
 
+def resize_terminal(fd, width):
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, width, 0, 0))
+
+
 async def read_until(master, marker):
     loop = asyncio.get_running_loop()
     found = loop.create_future()
@@ -80,8 +91,24 @@ async def read_until(master, marker):
         loop.remove_reader(master)
 
 
+async def read_until_exit(process, master):
+    loop = asyncio.get_running_loop()
+    data = bytearray()
+
+    def on_readable():
+        data.extend(pending(master))
+
+    loop.add_reader(master, on_readable)
+    try:
+        await asyncio.wait_for(process.wait(), WAIT)
+        on_readable()
+        return bytes(data)
+    finally:
+        loop.remove_reader(master)
+
+
 @asynccontextmanager
-async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, env=None):
+async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty", env=None):
     environment = os.environ.copy()
     for key in ("MOONRAKER_API_KEY", "MOONRAKER_ACCESS_TOKEN", "NO_COLOR",
                 "PYTHONPATH", "COLUMNS", "LINES"):
@@ -92,16 +119,18 @@ async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, env=None):
     master, slave = pty.openpty()
     try:
         os.set_blocking(master, False)
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, width, 0, 0))
+        resize_terminal(slave, width)
         modes = termios.tcgetattr(slave)
         modes[3] = (modes[3] | termios.ICANON | termios.ISIG) & ~termios.ECHO
         modes[6][termios.VERASE] = b"\x7f"
+        modes[6][termios.VKILL] = b"\x15"
         modes[6][termios.VEOF] = b"\x04"
         modes[6][termios.VINTR] = b"\x03"
         termios.tcsetattr(slave, termios.TCSANOW, modes)
         process = await asyncio.create_subprocess_exec(
             sys.executable, "-c", ACQUIRE_TTY, *args,
-            stdin=slave, stdout=slave if stdout == "tty" else stdout, stderr=slave,
+            stdin=slave, stdout=slave if stdout == "tty" else stdout,
+            stderr=slave if stderr == "tty" else stderr,
             start_new_session=True, env=environment,
         )
         try:
@@ -150,16 +179,99 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((process.returncode, out), (0, b"// position\n"))
         self.assertEqual(seen, [("server.websocket.id", secret), "GET_POSITION"])
 
-    async def test_narrow_help_keeps_groups_and_examples_without_ansi(self):
-        async with terminal("--help", width=28, stdout="tty", env={"PYTHON_COLORS": "1"}) as (process, tty):
-            await asyncio.wait_for(process.wait(), WAIT)
-            raw = pending(tty)
+    async def help_at_width(self, width, *args):
+        async with terminal(*args, width=width, stdout="tty", env={"PYTHON_COLORS": "1"}) as (process, tty):
+            raw = await read_until_exit(process, tty)
         self.assertEqual(process.returncode, 0)
         self.assertNotIn(b"\x1b", raw)
         rendered = plain(raw)
-        self.assertTrue(all(len(line) <= 28 for line in rendered.splitlines()), rendered)
+        self.assertNotIn(b"--mobile", rendered)
+        self.assertTrue(all(len(line) <= width for line in rendered.splitlines()), rendered)
+        for flag in HELP_FLAGS:
+            self.assertIn(flag, rendered)
+        return rendered
+
+    async def test_help_stays_plain_and_retains_all_flags_at_requested_widths(self):
+        for width in WIDTHS:
+            with self.subTest(width=width):
+                rendered = await self.help_at_width(width, "--help")
+                self.assertEqual(b"Keys:" in rendered, width <= 40)
+
+    async def test_forced_mobile_help_has_same_layout_in_either_option_order(self):
+        desktop = await self.help_at_width(80, "--help")
+        mobile = await self.help_at_width(80, "--mobile", "--help")
+        reordered = await self.help_at_width(80, "--help", "--mobile")
+        self.assertEqual(mobile, reordered)
+        self.assertNotEqual(desktop, mobile)
+        self.assertIn(b"Keys:", mobile)
         for heading in (b"Session:", b"Connection:", b"Output:", b"Examples:"):
-            self.assertIn(heading, rendered)
+            self.assertIn(heading, desktop)
+        self.assertNotIn(b"Keys:", desktop)
+
+    async def test_mobile_flag_does_not_change_redirected_help(self):
+        captures = []
+        for args in (("--help",), ("--mobile", "--help")):
+            async with terminal(*args, width=24) as (process, tty):
+                out, _ = await asyncio.wait_for(process.communicate(), WAIT)
+                self.assertEqual(pending(tty), b"")
+            self.assertEqual(process.returncode, 0)
+            captures.append(out)
+        self.assertEqual(captures[0], captures[1])
+        self.assertNotIn(b"--mobile", captures[0])
+
+    async def test_width_selects_mobile_chrome_only_up_to_40_columns(self):
+        async def handler(socket):
+            await respond(socket, await receive(socket), {"websocket_id": 1})
+            await socket.wait_closed()
+
+        async with moonraker(handler) as url:
+            authority = urlsplit(url).netloc.encode()
+            profiles = [(width, ()) for width in (*WIDTHS, 41)] + [(80, ("--mobile",))]
+            for width, flags in profiles:
+                with self.subTest(width=width, flags=flags):
+                    mobile = width <= 40 or bool(flags)
+                    prompt = MOBILE_PROMPT if mobile else PROMPT
+                    async with terminal("--url", url, "--interactive", *flags, width=width) as (process, tty):
+                        startup = plain(await read_until(tty, prompt))
+                        lines = startup.splitlines()
+                        self.assertEqual(lines[-1], prompt)
+                        self.assertTrue(all(len(line) <= width for line in lines), startup)
+                        if mobile:
+                            self.assertEqual(lines, [b"KliPipe  " + authority, prompt])
+                        else:
+                            self.assertEqual(lines[0], b"KliPipe | ws://" + authority)
+                            self.assertIn(b"Ctrl-D exits", startup)
+                        os.write(tty, b"\x04")
+                        out, _ = await asyncio.wait_for(process.communicate(), WAIT)
+                    self.assertEqual((process.returncode, out), (0, b""))
+
+    async def test_resizing_changes_next_prompt_and_preserves_partial_input(self):
+        scripts = []
+
+        async def handler(socket):
+            await respond(socket, await receive(socket), {"websocket_id": 1})
+            for line in ("// position", "// status"):
+                request = await receive(socket)
+                scripts.append(request["params"]["script"])
+                await notify(socket, line)
+                await respond(socket, request)
+            await socket.wait_closed()
+
+        async with moonraker(handler) as url:
+            async with terminal("--url", url, "--interactive", width=80) as (process, tty):
+                await read_until(tty, PROMPT)
+                os.write(tty, b"GET_POSITIOX")
+                resize_terminal(tty, 24)
+                os.write(tty, b"\x7fN\n")
+                self.assertEqual(plain(await read_until(tty, MOBILE_PROMPT)), MOBILE_PROMPT)
+                os.write(tty, b"discard this\x15STATUX")
+                resize_terminal(tty, 80)
+                os.write(tty, b"\x7fS\n")
+                self.assertEqual(plain(await read_until(tty, PROMPT)), PROMPT)
+                os.write(tty, b"\x04")
+                out, _ = await asyncio.wait_for(process.communicate(), WAIT)
+        self.assertEqual(scripts, ["GET_POSITION", "STATUS"])
+        self.assertEqual((process.returncode, out), (0, b"// position\n// status\n"))
 
     async def test_plain_modes_fit_a_narrow_terminal(self):
         async def handler(socket):
@@ -168,17 +280,19 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
 
         async with moonraker(handler) as url:
             authority = urlsplit(url).netloc.encode()
+            title_with_authority = b"KliPipe  " + authority
+            narrow_title = title_with_authority if len(title_with_authority) <= 22 else b"KliPipe"
             for env, width, title in (
-                ({"NO_COLOR": "1"}, 22, b"KliPipe | connected"),
-                ({"TERM": "dumb"}, 28, b"KliPipe | " + authority),
+                ({"NO_COLOR": "1"}, 22, narrow_title),
+                ({"TERM": "dumb"}, 28, title_with_authority),
             ):
                 with self.subTest(env=env, width=width):
                     async with terminal("--url", url, "--interactive", width=width, env=env) as (process, tty):
-                        startup = await read_until(tty, PROMPT)
+                        startup = await read_until(tty, MOBILE_PROMPT)
                         self.assertNotIn(b"\x1b", startup)
                         rendered = plain(startup)
                         self.assertEqual(rendered.splitlines()[0], title)
-                        self.assertTrue(rendered.endswith(PROMPT), rendered)
+                        self.assertTrue(rendered.endswith(MOBILE_PROMPT), rendered)
                         self.assertTrue(all(len(line) <= width for line in rendered.splitlines()), rendered)
                         os.write(tty, b"\x04")
                         out, _ = await asyncio.wait_for(process.communicate(), WAIT)
@@ -229,19 +343,24 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
             await socket.wait_closed()
 
         async with moonraker(handler) as url:
-            async with terminal("--url", url, "--interactive", "--json", stdout="tty") as (process, tty):
-                await asyncio.wait_for(authorized.wait(), WAIT)
-                os.write(tty, b"GET_POSITION\n")
-                await asyncio.wait_for(replied.wait(), WAIT)
-                os.write(tty, b"\x04")
-                await asyncio.wait_for(process.wait(), WAIT)
-                capture = pending(tty)
-        self.assertEqual((process.returncode, scripts), (0, ["GET_POSITION"]))
-        self.assertNotIn(b"\x1b", capture)
-        self.assertEqual([json.loads(line) for line in plain(capture).splitlines()], [
-            {"type": "console", "scope": "broadcast", "text": "// position"},
-            {"type": "result", "request_id": 2, "outcome": "completed"},
-        ])
+            for flags in ((), ("--mobile",)):
+                with self.subTest(flags=flags):
+                    async with terminal("--url", url, "--interactive", "--json", *flags,
+                                        stdout="tty") as (process, tty):
+                        await asyncio.wait_for(authorized.wait(), WAIT)
+                        os.write(tty, b"GET_POSITION\n")
+                        await asyncio.wait_for(replied.wait(), WAIT)
+                        os.write(tty, b"\x04")
+                        capture = await read_until_exit(process, tty)
+                    self.assertEqual(process.returncode, 0)
+                    self.assertNotIn(b"\x1b", capture)
+                    self.assertEqual([json.loads(line) for line in plain(capture).splitlines()], [
+                        {"type": "console", "scope": "broadcast", "text": "// position"},
+                        {"type": "result", "request_id": 2, "outcome": "completed"},
+                    ])
+                    authorized.clear()
+                    replied.clear()
+        self.assertEqual(scripts, ["GET_POSITION"] * 2)
 
     async def test_terminal_interrupt_retains_unknown_outcome_with_no_replay(self):
         arrived = asyncio.Event()
@@ -256,8 +375,8 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
                 scripts.append(json.loads(replay)["params"]["script"])
 
         async with moonraker(handler) as url:
-            async with terminal("--url", url, "--interactive") as (process, tty):
-                await read_until(tty, PROMPT)
+            async with terminal("--url", url, "--interactive", "--mobile") as (process, tty):
+                await read_until(tty, MOBILE_PROMPT)
                 os.write(tty, b"GET_POSITION\n")
                 await asyncio.wait_for(arrived.wait(), WAIT)
                 os.write(tty, b"\x03")
@@ -265,6 +384,27 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
                 diagnostic = plain(pending(tty))
         self.assertEqual((process.returncode, out, scripts), (130, b"", ["GET_POSITION"]))
         self.assertIn(b"execution outcome unknown", diagnostic)
+
+    async def test_mobile_deadline_preserves_unknown_json_result_and_plain_diagnostic(self):
+        scripts = []
+
+        async def handler(socket):
+            await respond(socket, await receive(socket), {"websocket_id": 1})
+            async for message in socket:
+                scripts.append(json.loads(message)["params"]["script"])
+
+        async with moonraker(handler) as url:
+            async with terminal("--url", url, "--interactive", "--mobile", "--json", "--timeout", ".25",
+                                stderr=asyncio.subprocess.PIPE) as (process, tty):
+                os.write(tty, b"GET_POSITION\n")
+                out, err = await asyncio.wait_for(process.communicate(), WAIT)
+                self.assertEqual(pending(tty), b"")
+        self.assertEqual((process.returncode, scripts), (6, ["GET_POSITION"]))
+        event = json.loads(out)
+        self.assertEqual((event["type"], event["request_id"], event["outcome"]), ("result", 2, "unknown"))
+        self.assertIn("timed out", event["message"])
+        self.assertTrue(err.startswith(b"klip: execution outcome unknown: "), err)
+        self.assertNotIn(b"\x1b", err)
 
     async def test_follow_identity_and_interrupt_keep_stdout_as_console_only(self):
         async def handler(socket):
@@ -282,3 +422,49 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((process.returncode, line + out), (130, b"// live broadcast\n"))
         self.assertIn(urlsplit(url).netloc.encode(), transcript)
         self.assertNotIn(PROMPT, transcript)
+
+    async def test_mobile_follow_uses_one_terminal_line_and_leaves_stdout_alone(self):
+        broadcast = "// live broadcast: " + "0123456789 " * 12 + "end"
+
+        async def handler(socket):
+            await respond(socket, await receive(socket), {"websocket_id": 1})
+            await notify(socket, broadcast)
+            await socket.wait_closed()
+
+        async with moonraker(handler) as url:
+            async with terminal("--url", url, "--follow", width=32) as (process, tty):
+                startup = await read_until(tty, b"\n")
+                line = await asyncio.wait_for(process.stdout.readline(), WAIT)
+                os.write(tty, b"\x03")
+                out, _ = await asyncio.wait_for(process.communicate(), WAIT)
+                transcript = plain(startup + pending(tty))
+        self.assertEqual((process.returncode, line + out), (130, (broadcast + "\n").encode()))
+        self.assertEqual(transcript, b"KliPipe live  " + urlsplit(url).netloc.encode() + b"\n")
+
+    async def test_forced_mobile_keeps_redirected_streams_and_confirmed_failure_status(self):
+        scripts = []
+
+        async def handler(socket):
+            await respond(socket, await receive(socket), {"websocket_id": 1})
+            invalid = await receive(socket)
+            scripts.append(invalid["params"]["script"])
+            await notify(socket, "// first broadcast")
+            await reject(socket, invalid, 400, "command failed")
+            valid = await receive(socket)
+            scripts.append(valid["params"]["script"])
+            await notify(socket, "// second broadcast")
+            await respond(socket, valid)
+            await socket.wait_closed()
+
+        async with moonraker(handler) as url:
+            for flags in ((), ("--mobile",)):
+                with self.subTest(flags=flags):
+                    async with terminal("--url", url, "--interactive", *flags,
+                                        stderr=asyncio.subprocess.PIPE) as (process, tty):
+                        os.write(tty, b"STATUS\nGET_POSITION\n\x04")
+                        out, err = await asyncio.wait_for(process.communicate(), WAIT)
+                        self.assertEqual(pending(tty), b"")
+                    self.assertEqual(process.returncode, 5)
+                    self.assertEqual(out, b"// first broadcast\n// second broadcast\n")
+                    self.assertEqual(err, b"klip: Moonraker RPC 400: command failed\n")
+        self.assertEqual(scripts, ["STATUS", "GET_POSITION"] * 2)

@@ -16,45 +16,50 @@ klip> ^C
 
 The title and prompt rendered in bold cyan. The definitive RPC failure used a red `klip:` prefix. The mock rejects the synthetic `PREVIEW_ERROR` line. The first command was typed as `STATO`, then corrected with Backspace and `US` before Enter. The mock received one `STATUS` for that edit. Another prompt appeared after the rejection. Ctrl-C ended the local session with exit 130.
 
-## Interactive in a 28 × 12 tmux pane
+## Mobile layout and width changes
+
+At 24, 32 and 40 columns Klipipe used a one-line connection header and `k>`. At 60 and 80 columns it used the desktop header, shortcut hint and `klip>`. The unlisted override produced the compact layout at 80 columns as well. Ctrl-D exited 0 in each capture.
+
+A private 28 × 12 tmux 3.6 pane showed this compact session. The title and prompt rendered in bold cyan.
 
 ```text
-KliPipe | 127.0.0.1:00000
+KliPipe  127.0.0.1:00000
+k> STATUS
+// Klipper state: Ready
+k>
+```
+
+In a separate tmux session, a draft `STAT` stayed visible at the original `klip>` prompt when the pane shrank from 80 to 32 columns. Completing the draft produced `STATUS` and the next prompt was `k>`. The pane then grew to 60 columns while `GET_` was being typed. The mock again observed one complete command, and the next prompt returned to `klip>`.
+
+```text
+KliPipe | ws://127.0.0.1:00000
 Enter sends  |  Ctrl-D exits
 klip> STATUS
 // Klipper state: Ready
+k> GET_POSITION
+// X:7.000 Y:8.000 Z:9.000
 klip>
 ```
 
-A private tmux 3.6 session rendered the same cyan title and prompt. The header kept the host and port, and all UI lines fit the pane. A separate 22-column capture used `KliPipe | connected` and omitted the shortcut hint. The local panes approximate narrow mobile SSH windows.
+On the second resize, tmux reported a 60-column pane while the kernel terminal still reported 32. The replay waited for the kernel width to reach 60 before pressing Enter. The local panes exercise PTY sizing and resize handling. An iPhone running Blink was unavailable. [tmux window sizing](https://github.com/tmux/tmux/wiki/Advanced-Use#window-sizes) · [Blink terminal gestures](https://docs.blink.sh/)
 
 ## Plain terminal and narrow help
 
 With `NO_COLOR=1` on `xterm-256color`, or with `TERM=dumb`, the 38-column session produced identical bytes without ANSI styling. Ctrl-D finished the prompt line and exited 0.
 
 ```text
-KliPipe | ws://127.0.0.1:00000
-Enter sends  |  Ctrl-D exits
-klip>
+KliPipe  127.0.0.1:00000
+k>
 ```
 
-At 38 columns, plain `klip --help` groups options by Session, Connection and Output. The longest captured line was 37 columns. This excerpt shows the opening and Session sections.
+At 24 columns the longest help line measured 24 columns. At 38 columns it measured 37. Compact help keeps the option groups and adds the following key reference.
 
 ```text
-usage: klip [OPTIONS] [GCODE]
-
-KliPipe opens the Klipper G-code
-console through Moonraker.
-
-…
-
-Session:
-  --interactive  send one command per
-                 input line
-  --follow       stream live console
-                 broadcasts
-  --timeout SECONDS
-                 G-code RPC deadline
+Keys:
+  Enter sends
+  ^U clears the line
+  ^D exits if empty.
+  ^C disconnects.
 ```
 
 ## Follow and deadline diagnostics
@@ -64,6 +69,14 @@ In follow mode, the mock broadcast one live status line. Ctrl-C ended the sessio
 ```text
 KliPipe | ws://127.0.0.1:00000
 Following  |  Ctrl-C exits
+// Klipper state: Ready
+^C
+```
+
+The same follow session at 32 columns used the compact header.
+
+```text
+KliPipe live  127.0.0.1:00000
 // Klipper state: Ready
 ^C
 ```

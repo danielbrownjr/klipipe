@@ -336,3 +336,46 @@ Focused installed tests passed 9 of 9. They reproduced the v0.1.0 prompt in redi
 The first isolated pinned Moonraker/Klipper software-MCU run passed the existing authorization, partial effects, unknown outcome, alternative shutdown and 4,096-marker output checks. The initial 28-column tmux preview dropped the address entirely. The final header keeps the address without its scheme at that width, then falls back to connected at 22 columns. All eight focused PTY tests passed after that change. The final wheel previews confirmed the 28-column host and port, the plain narrow fallback, EOF, input editing, red error and yellow deadline diagnostics, Bash multiline input and clean JSON. Other captures were unchanged after normalizing the ephemeral port.
 
 Freeze the product code, tests and preview in the candidate commit. Build the wheel and sdist from a fresh Git archive of it and run the full installed suites. In parallel, rerun the isolated upstream probe against the updated runtime. The final report and journal will record actual results.
+
+
+## 2026-12-06T16:38:31Z — Confirm isolated upstream and preview delivery
+
+The final runtime passed the unchanged pinned software-MCU suite inside verified private network, PID, mount and user namespaces. Pipe and file each delivered 4,096 ordered console events, a matching completed result and exit 0. Each passive observer also received 4,096 records. Extra 40-column PTY checks observed one edited STATUS, clean redirected stdout and EOF 0, plus a follow announcement on stderr, broadcast-only stdout and SIGTERM 143.
+
+The two distributions built from the frozen Git archive match their generated manifest. All eight exact wheel modules match that source and the final preview and simulator wheel. The sdist contains the terminal module, tests, preview and license. The authorized Drive readback matched the preview's 3,671 bytes and SHA-256. The exact wheel and sdist installs are running the full suite. Next capture those totals and prepare the draft PR with its tested source identity.
+
+
+## 2026-12-06T16:39:06Z — Record full package suites before opening review
+
+Exact candidate bd76bd0321480fb657d1740924c265ae62d664d9 passed 74 of 74 tests from the installed wheel on CPython 3.11.18 in 29.769 seconds and 74 of 74 from the installed sdist on CPython 3.14.4 in 31.181 seconds. Both reported klip 0.1.1, rendered help, and passed pip check with websockets 16.1.1. With the full suites green, prepare the private draft PR. Use the checked-in manual-only workflow without dispatch. Keep the report and post-verification journal separate from the product candidate commit.
+
+
+## 2026-12-06T16:39:59Z — Verify the draft and prepare the qualification report
+
+The nondestructive SSH push created feature/terminal-experience on the private repository. GitHub reports draft PR #3 open against main at the tested candidate. Its published body matches the prepared text and the Actions run count is unchanged. Next record the package and simulator evidence in the sanitized report, upload it to the verified project folder, and deliver the final records on the draft branch.
+
+
+## 2026-12-06T16:40:29Z — Extend the sprint to mobile SSH and tmux
+
+Dan added explicit mobile presentation for iPhone Blink over SSH and tmux before final delivery. Draft PR #3 currently contains only the initial terminal candidate. The earlier desktop-only report is still an unpublished working file. Evaluate mobile locally before pushing it, and requalify the combined candidate.
+
+Next compare the existing interface at 24, 32, 40, 60 and 80 columns. Investigate how tty sizes propagate through tmux and how to keep resizing cosmetic while retaining the existing native erase, line submission and terminal signal behavior. The desktop and mobile previews will use isolated mocks and disposable tmux panes.
+
+
+## 2026-12-06T16:42:56Z — Design the unlisted mobile override and adaptive layout
+
+The baseline private tmux experiment resized a live window from 80 through 32 to 60 columns with input drafts pending. The existing line discipline preserved both commands and submitted each once. Blink's official documentation describes changing terminal size with pinch and sending Control keys from its keyboard. tmux window sizing can differ from the handheld viewport, so terminal-reported width is useful but does not identify the device.
+
+At 40 columns or fewer, choose a one-line session heading and a three-column k> prompt. Keep the destination when its authority fits, use a compact live heading for follow, and move keyboard guidance into the narrow help layout. Re-read the tty width at each new prompt. A resize during a draft will leave the tty's editing and wrapping alone. No environment fingerprint, custom editor or escape sequences for cursor movement are needed. Dan directed that --mobile be accepted as an unlisted override. Hide it from help and ordinary usage docs, and apply it only to terminal presentation. Next implement and evaluate the measured widths, resized drafts, and byte-for-byte output invariants.
+
+
+## 2026-12-06T16:43:49Z — Fix the smallest help viewport and check resizing
+
+The first installed mobile candidate prompted correctly at 24, 32, 40, 41, 60 and 80 columns, and the forced wide layout and machine-output checks passed. The 24-column help had one 25-column keyboard line. Independent capture and the focused suite both found it. Split that line so every key instruction fits. Direct PTY resize preserved a partial line across 80→24→80 and changed the prompt after submission. A tmux resize-up capture is being checked against the kernel-reported pane dimensions before drawing a conclusion. Next recapture and rerun the corrected candidate.
+
+
+## 2026-12-06T16:45:20Z — Freeze the mobile candidate after local evaluation
+
+The corrected installed wheel passed all 15 terminal tests, including exact completeness of a follow record wider than its pane. The earlier adjacent redirected-interactive case also passed during focused verification. Help fits at 24, 32, 40, 60 and 80 columns and omits the unlisted override. Mobile appears at 40 and below, desktop at 41 and above, and forcing mobile worked at 80. Backspace and Ctrl-U preserved exact submissions across direct PTY resizes. Interactive JSON, the unknown timeout, and confirmed failure with redirects retained their records and exit codes.
+
+The final mock previews used a real disposable tmux window. During the 80→32→60 sequence, tmux briefly announced 60 while the kernel PTY still reported 32. After the kernel width changed, the very next prompt returned to desktop. Both drafts were submitted once and the terminal received unchanged console text. The iPhone/Blink device itself was unavailable. Freeze this evaluated candidate, run the full suites from installed packages and check the pinned software MCU before updating the draft.
