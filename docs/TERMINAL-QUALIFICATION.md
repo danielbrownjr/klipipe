@@ -1,10 +1,38 @@
 # Klipipe v0.1.1 terminal and mobile qualification
 
-2026-12-06 · Final local candidate · Hosted CI and owner acceptance pending
+2026-12-06 · Darwin PTY remediation · Native macOS and owner acceptance pending
 
-The exact final product and test candidate is `198741309e82d86c9b550c25ea466d3a8bd947f6` on `feature/terminal-experience`. The documentation follow-up records these results. The independent review at `483dec273f5319afc7a46b870e07870f9df84973` approved with nonblocking recommendations. [Draft PR #3](https://github.com/danielbrownjr/klipipe/pull/3) · [Desktop and mobile previews from the prior sprint qualification](https://drive.google.com/file/d/1G2hOG061snMlY-q0JpSFoM4DjwDrb6RA/view)
+The corrected test and workflow candidate is `4afb631e9ee7b8568b0b1447e269a09fe2628c2e` on `feature/terminal-experience`. The subsequent documentation commit records this qualification. The product source and package metadata remain byte-identical to product revision `198741309e82d86c9b550c25ea466d3a8bd947f6`. The independent review at `483dec273f5319afc7a46b870e07870f9df84973` approved with nonblocking recommendations. [Draft PR #3](https://github.com/danielbrownjr/klipipe/pull/3) · [Desktop and mobile previews from the prior sprint qualification](https://drive.google.com/file/d/1G2hOG061snMlY-q0JpSFoM4DjwDrb6RA/view)
 
-## Final remediation and verification
+## macOS CI portability remediation
+
+Manual run `47679668973` tested `61631c40c086d31b286dfc6e611df0c7d8de4f6c`. All six Linux jobs passed. The macOS 15 / CPython 3.15.2 job ran 91 tests and reported 24 errors including subcases. The authentication PTY test failed first. All 24 reported tracebacks terminated in the fixture's second five-second cleanup wait, after it sent SIGKILL. In those stacks, asyncio had already finished gathering any subprocess pipe output and was waiting for child exit. That cleanup could replace an original exception. Help and interactive JSON passed with an active PTY master reader, and tests with redirected terminal streams also passed. [Exact CI run](https://github.com/danielbrownjr/klipipe/actions/runs/47679668973) · [macOS job](https://github.com/danielbrownjr/klipipe/actions/runs/47679668973/job/146177528041)
+
+The fixture makes the CLI a controlling-terminal session leader. Several tests stopped reading the PTY master after the prompt, waited for the child or its redirected pipes, and tried to read the remaining terminal bytes only after exit. Darwin's XNU exit path closes the process descriptors before calling `ttywait` for the controlling terminal. While terminal output is still queued, child exit notification can wait for the master to drain it. The resulting cycle explains completed pipe reads, a pending exit, and a kill-and-wait cleanup that cannot complete while the same bytes remain unread. CPython uses its threaded child watcher on Darwin. The log and source evidence point to the test harness's wait ordering. The correction does not alter CLI code, tty mode, or signal handling. [XNU exit path](https://github.com/apple-oss-distributions/xnu/blob/xnu-11417.140.69/bsd/kern/kern_exit.c#L2215-L2317) · [XNU terminal drain](https://github.com/apple-oss-distributions/xnu/blob/xnu-11417.140.69/bsd/kern/tty.c#L1762-L1792) · [CPython 3.15.2 subprocess](https://github.com/python/cpython/blob/v3.15.2/Lib/asyncio/subprocess.py#L188-L203)
+
+The shared harness now reads PTY output, redirected pipes and child completion concurrently. The parent relinquishes its extra slave descriptor after spawn. An empty read or master-side hangup ends terminal polling, and the final drain retains queued bytes. Tests preserve the original exception when teardown also fails. An unexpected terminal read error still surfaces, and the five-second test bound stays in force. The existing terminal-text test now sends 64 KiB, enough to expose the old harness ordering on Linux. With the old harness, the test failed in 4.214 s because Klipipe returned its bounded-output exit 1. The corrected harness passed the full-byte assertion. A separate regression reaped the child and then injected a cleanup error to check that the original test error remains visible.
+
+| Corrected candidate evidence | Actual result |
+| --- | --- |
+| Linux x86-64 installed wheel, CPython 3.11.18 | **PASS.** 92 of 92 in 34.938 seconds. |
+| Linux x86-64 installed source distribution, CPython 3.14.4 | **PASS.** 92 of 92 in 37.130 seconds. |
+| Focused terminal and identity tests | **PASS.** 26 of 26 in 6.697 seconds on the exact CPython 3.14.4 installation. |
+| Workflow | **PASS static lint.** Actionlint 1.7.12. The default matrix has the original six Linux targets and macOS. The optional `macos_only` dispatch selects the existing macOS 15 / CPython 3.15.2 job, which still builds the wheel and runs the complete suite. |
+| Native macOS | **Pending.** No native macOS executor was available for this local pass. The prior failed job remains the only native macOS evidence for this remediation. |
+
+Both local installs used websockets 16.1.1, passed `pip check`, and reported `klip 0.1.1`. Installed help continued to keep the terminal override unlisted. A wheel rebuilt from the corrected archive matched all 14 member payloads of the prior qualified wheel. The rebuilt source distribution contains both revised terminal test files. Nothing from this check was published as a release.
+
+### Targeted hosted verification
+
+After confirming the current PR head, Sara or Dan can dispatch only the macOS job with:
+
+```sh
+gh workflow run ci.yml --repo danielbrownjr/klipipe --ref feature/terminal-experience -f macos_only=true
+```
+
+Check that the new run uses the exact current PR SHA and has a single macOS job. This command was prepared and left undispatched. Rerunning the previous failed job would use its old revision. The normal full matrix remains available with the default input for later qualification. [GitHub matrix exclusion order](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstrategymatrixexclude) · [GitHub rerun SHA behavior](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+
+## Prior terminal remediation and verification
 
 | Finding | Final candidate evidence |
 | --- | --- |
@@ -15,7 +43,7 @@ The exact final product and test candidate is `198741309e82d86c9b550c25ea466d3a8
 
 Both installs used websockets 16.1.1, passed `pip check`, reported `klip 0.1.1`, and produced help with the override unlisted. The suites cover redirects, JSON, signals, protocol outcomes, bounded output and no automatic replay. Earlier real tmux and isolated software-MCU evidence remains attached to its previous candidate below. This final pass used isolated loopback mocks and PTYs. Actual iPhone/Blink, native macOS and ARM, and physical printer verification remain outside the final local pass.
 
-## Final artifacts
+## Prior product artifacts
 
 Built from a Git archive of `198741309e82d86c9b550c25ea466d3a8bd947f6` on CPython 3.13.18 using build 1.6.1, setuptools 82.0.1, wheel 0.46.3, packaging 26.4 and pyproject-hooks 1.3.3. The distributions and manifest are retained locally under `archives/release-v0.1.1-candidate-1987413/`. Both distributions matched `SHA256SUMS` after archival.
 
@@ -34,7 +62,7 @@ All 14 wheel RECORD entries verified. Its eight Python modules matched the Git a
 - **T-5 deferred.** Help may exceed the available width below the qualified 24 columns.
 - **O-2 deferred.** Peer-supplied terminal control characters in diagnostic text require a separate presentation decision.
 - **O-1 accepted as intentional.** Redirected stderr, including combined-stream logging, excludes interactive prompts.
-- Sara and Dan will coordinate the single exact-head hosted CI run and owner terminal acceptance. The PR remains a draft and v0.1.1 remains unreleased.
+- The exact-head macOS check and owner terminal acceptance remain pending. The PR remains a draft and v0.1.1 remains unreleased.
 
 ## Earlier terminal sprint design and evidence
 

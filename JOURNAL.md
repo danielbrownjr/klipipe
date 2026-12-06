@@ -457,3 +457,17 @@ Apple XNU kern_exit.c calls ttywait during controlling-terminal session-leader e
 The first corrected harness passed all 26 focused terminal and authority tests on installed CPython 3.14.4 in 6.717 seconds. In a disposable checkout, the same 64 KiB terminal-output case with the old wait-first harness failed on Linux with exit 1 instead of 0 after 4.214 seconds. The revised readers drain the PTY and pipes concurrently, distinguish EOF from an unexpected read error, and close the unused parent slave immediately after spawn. A cleanup regression reaps a real child, injects a teardown failure and confirms the original test error survives. The five-second bound is unchanged. Timeout messages record the PID, return status and bytes captured rather than dropping the primary failure.
 
 Actionlint 1.7.12 accepted the applied workflow. Its macos_only input defaults to false. The normal calculation keeps the six Linux jobs plus macOS, while the targeted input excludes the Linux rows and retains the same macOS job. The existing failed run can only be rerun at its original SHA. Next commit the harness and workflow, build from the exact corrected revision and run complete local suites. Native macOS validation remains pending.
+
+
+## 2026-12-06T17:46:18Z — Verify both installed suites and prepare qualification delivery
+
+Exact harness revision 4afb631e9ee7b8568b0b1447e269a09fe2628c2e passed 92 of 92 tests with the installed wheel on Linux CPython 3.11.18 in 34.938 seconds and 92 of 92 with the installed sdist on Linux CPython 3.14.4 in 37.130 seconds. Both passed pip check and klip 0.1.1 help and version checks. The rebuilt wheel's 14 member payloads equal the prior locally qualified wheel. The sdist contains both revised terminal test files. No release artifact was published.
+
+The failed hosted run belongs to the earlier head. The corrected head still needs a targeted macOS job and no new hosted run has been requested. Next recheck the focused tests from the exact archive, update the existing qualification report and deliver the branch for the macOS-only verification.
+
+
+## 2026-12-06T17:47:22Z — Record focused recheck and targeted CI handoff
+
+The exact archive passed all 26 focused terminal and identity tests in 6.697 seconds. The qualification report now records the failed macOS run, source-backed teardown mechanism, Linux reproduction and recheck, and macos_only dispatch procedure for the corrected head. Drive readback matched 17,195 bytes and SHA-256 82a4123cc32c17beef2893437c4014451a24a9706563b2afbf2ed3fdc2f6723d in the existing Klipipe folder. [Verified qualification report](https://drive.google.com/file/d/12iTX2JmpFeElcyav6b6aB3OhAdL7wpds/view)
+
+Commit the qualification record, fast-forward only the existing draft branch, and verify its exact head. The native macOS run is prepared for owner coordination and has not been dispatched.
