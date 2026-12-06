@@ -264,3 +264,19 @@ The report is ready for the verified Projects / Klipipe folder. It includes all 
 The sanitized Markdown report was delivered to the verified Projects / Klipipe folder through the requested Techbenders account. Readback confirmed file ID `1eKAtcCFSNVEcvc3VgA457n0iihwkv8WE`, the parent folder, the 9,585-byte size, and the matching checksum. The report records both the implementation and test-only revision. The final documentation commit does not change either.
 
 The high-volume acceptance gate passed with pinned real-process and native loopback evidence. Future work should keep an independent reader in the throughput matrix and qualify another upstream pair and native platforms. The older process-exit symptom remains unassigned. Preserve the existing ZIPs and ignore edits outside this commit.
+
+## 2026-12-06T00:23:36Z — Open the creative-control round and take one investigation pass
+
+The worktree is on `experiment/claude` at `f8c24889f33a76ba54cb1b9f77ebd09ec973d271` (v0.4.0), and the status is clean. This round produces a proposal only. No implementation, printer, host configuration, hosted CI, or main-branch change is in scope. I did not look at any other branch or worktree.
+
+I reread the README, architecture, Sprint 4 recommendations, journal headings, and the client and protocol sources. Four sprints of evidence keep pointing at the same ceiling. Klipipe reports exactly what Moonraker said, but what Moonraker says is weak evidence. `completed` means only that Moonraker replied `"ok"`. Console broadcasts have no request ID or origin. Klipper can print an unknown-command line and carry on. In the pinned simulation, an OK reply coincided with printer shutdown. Every sprint added honesty about this gap. None closed it.
+
+The code does not yet use Moonraker's structured state API (`printer.objects.query`, `printer.objects.subscribe`, `notify_status_update`). That state is the only evidence that does not depend on attribution, since it is true whoever caused it. `KlipperClient.call` already takes an arbitrary method and params. It allows one outstanding RPC, and the receive loop only routes `notify_gcode_response`. Adding a second notification route and a non-G-code result type is a contained change. The simulator has no axes or heaters, but it does expose `webhooks`, `print_stats`, `idle_timeout`, `gcode_move`, and `gcode_macro` variables. That is enough to qualify state assertions without hardware.
+
+Decision: pitch Klipipe as a tool that checks printer state and reports the result as an exit status, rather than adding more console features. Tentative name: "Klipipe Witness". The next step is drafting PITCH.md.
+
+## 2026-12-06T00:25:44Z — Draft the Witness proposal
+
+PITCH.md proposes v0.5 "Klipipe Witness" with the tagline "Don't trust the `ok`. Check the printer." It adds read-only `klip get`, `--expect` postconditions, `klip wait` with a required timeout, and a default `webhooks.state` readiness check after every completed script. A single-comparison grammar without `eval` and a new exit status 7 for a failed check complete the design. Exits 0–6, 130, and 143 keep their meanings, and unknown outcomes (6) take precedence over 7.
+
+Key decisions: Klipipe never injects G-code, so motion settling remains the user's `M400`. The shell is the test runner, so there is no DSL. Interactive mode is frozen. I withdrew my own Sprint 4 suggestion of a caller-selectable output policy. The readiness check is a deliberate breaking change for the documented case where an OK reply coincided with shutdown, with `--no-witness` as the escape. One correction while drafting: an example used `--expect` with an empty script, but v0.4 rejects empty one-shot input with exit 2. The example now uses `klip wait … --timeout 0` as an immediate check. Ten acceptance criteria are measurable on the existing mock and pinned simulator without hardware. The next step is to commit and deliver to Drive.
