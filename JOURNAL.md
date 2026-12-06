@@ -419,3 +419,22 @@ For T-2, fit a printable, credential-masked authority into the mobile title. Use
 The installed preview passed 17 terminal cases and eight target-identity cases. The human PTY transcript now separates ^C from the warning, with one submitted command and exit 130. The redirected and JSON diagnostics matched baseline bytes, and SIGTERM remained 143. T-2 retained compact authorities in 24-, 32- and 40-column PTYs, forced compact at 60 and full desktop at 80. Width, IPv6 brackets, explicit ports, synthetic credential masking and printable authority handling passed focused checks. A code inspection also found that a numeric hostname without a colon could be mistaken for a port. The final implementation requires the separator, with an added regression assertion to be tested in the exact suite.
 
 T-1 asynchronous prompt redrawing, T-3 hidden-option abbreviation, T-5 help below 24 columns and O-2 peer-supplied terminal control characters are deferred. O-1 is accepted as intentional per the review disposition. Next build the exact committed product candidate and run both installed suites.
+
+
+## 2026-12-06T17:23:11Z — Verify and retain the exact v0.1.1 candidate artifacts
+
+Product revision 198741309e82d86c9b550c25ea466d3a8bd947f6 passed 91 of 91 tests as an installed wheel on CPython 3.11.18 in 34.104 seconds and 91 of 91 as an installed sdist on CPython 3.14.4 in 36.193 seconds. Both isolated installs printed klip 0.1.1, showed help without the unlisted override and passed pip check with websockets 16.1.1. The wheel's 14 RECORD entries, eight source modules, license and entry point verified. All 39 tracked sdist files matched the archived candidate. The two qualified distributions and verified manifest are retained in archives/release-v0.1.1-candidate-1987413.
+
+GitHub review readback confirmed the triage and records O-1 as the accepted removal of prompts from redirected stderr, including combined-stream logging. Next update the existing report with this candidate, artifact identities and the open acceptance gates, then deliver the verified report and advance the draft branch.
+
+
+## 2026-12-06T17:24:48Z — Verify report delivery before advancing the draft
+
+The existing project Drive file was updated in place. Readback under the Techbenders account confirms its Klipipe parent folder, 12,258 bytes and SHA-256 d80c3aa12ffb8becc50bdebf14c049416712d364735d66cb362e002edf8769fa. The report identifies the exact tested product candidate and the outstanding hosted CI and owner terminal gates. [Verified qualification report](https://drive.google.com/file/d/12iTX2JmpFeElcyav6b6aB3OhAdL7wpds/view)
+
+Next fast-forward the existing draft branch, verify the product commit at GitHub, and deliver the report and journal in a documentation-only follow-up.
+
+
+## 2026-12-06T17:25:22Z — Confirm the product candidate at GitHub
+
+The Git push fast-forwarded only feature/terminal-experience to 198741309e82d86c9b550c25ea466d3a8bd947f6. SSH and GitHub commit readback confirmed the revision and explicit commit message. Immediately after the push the PR view still showed the old head. The direct pull-request API subsequently agreed with SSH and showed PR #3 open and draft against main. The Actions run count is unchanged. Commit this report and journal as the documentation-only follow-up, with the consolidated CI run and owner acceptance still pending.
