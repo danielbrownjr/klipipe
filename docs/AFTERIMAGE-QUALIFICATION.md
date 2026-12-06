@@ -1,44 +1,58 @@
-# Afterimage v0.2.0 candidate qualification
+# Afterimage v0.2.0 beta remediation qualification
 
-2026-12-06 · Klipipe Afterimage · Local and simulator qualification
+2026-12-06 · Local qualification for [draft PR #16](https://github.com/danielbrownjr/klipipe/pull/16)
 
-The exact implementation, fixtures and test revision is `d7176e3f288ecbfcf72343c68958c13f4a5d314b` on `feature/afterimage`, based on released v0.1.1 at `ccbdb241fc9be5050c67df459300bf5397867928`. The subsequent commit records qualification and delivery. v0.2.0 is provisional. [Offline schema and comparator](https://github.com/danielbrownjr/klipipe/issues/4) · [Live capture](https://github.com/danielbrownjr/klipipe/issues/5) · [Simulator and usability](https://github.com/danielbrownjr/klipipe/issues/6)
+The implementation, tests, fixtures, and runner qualified here are revision `1fae8ab9044f2314364184a87112ff0fe78dc200`, tree `5e22813c06df3a40cb956297174a5212870f01bf`. This revision follows the reviewed branch head `b3e5524f3dcfc670c90c0264d679e4b172a9b477`. The separate report and journal commit carries the handoff record. [Offline schema and comparator](https://github.com/danielbrownjr/klipipe/issues/4) · [Live capture](https://github.com/danielbrownjr/klipipe/issues/5) · [Simulator and usability](https://github.com/danielbrownjr/klipipe/issues/6)
 
-## Observed qualification
+## Review dispositions
 
-| Evidence | Result |
+| Finding | Disposition and evidence |
 | --- | --- |
-| Installed wheel, native Linux x86-64 CPython 3.11.18 | **PASS.** 115 of 115 tests in 44.480 seconds. |
-| Installed source distribution, native Linux x86-64 CPython 3.14.4 | **PASS.** 115 of 115 tests in 46.735 seconds. |
-| Offline validation and comparison | **PASS.** Tests distinguish 0, 10 and 11 from invalid documents and I/O errors. They cover malformed and truncated JSON, unsupported version, wrong types, duplicate keys, nonfinite and out-of-range numbers, exact small decimal differences, stable order, bounded files, and mixed change and missing data. A socket audit hook forbids networking in offline CLI tests; invalid endpoint settings and conflicting credential variables were ignored. |
-| Live query and output boundary | **PASS.** The loopback mock observed exactly one authenticated `printer.objects.query` with the four projected fields and no script RPC. Tests verify status shape, missing and ill-typed fields, interleaved console broadcasts, extra peer fields, authorization, timeouts, disconnect, interruption, and omission of credentials, scripts and peer content from the artifact. |
-| Existing product regressions | **PASS.** Installed suites retain one-shot and multiline scripts, follow, interactive, PTY resize and interrupt handling, JSON Lines, exit outcomes, auth/TLS and masking, buffering and no replay. The unlisted terminal override remains unlisted and tested. |
-| Human usability | **Pending.** The exercise for three macro authors or maintainers is ready. No participants ran it during this sprint. The acceptance target remains two accurate unaided reports within five minutes. |
+| AI-01 | Implemented Dan's Option B. The comparison displays both exact decimal values, then annotates a factor change when the same-sign normal binary64 projections are zero, one, or two representable steps apart. Zero and subnormal observations are excluded from the hint. Step counts handle unequal spacing at exponent boundaries. Counts, comparison status, and incomplete evidence precedence retain their existing meanings. The fixture compares 0.55 with 0.5500000000000002, reports one change and three equal fields, and exits 10. The annotation indicates compatibility with rounding. Cause and practical effect require separate evidence. |
+| AI-02 | Clarified provenance. The original exact-wheel simulator runs used a scratch launcher and a verified wheel installation. The committed runner installs a Git archive from source. See the recovered evidence and procedure below. |
+| AI-03 | Non-authorization snapshot RPC rejections report the code and an ASCII-escaped message excerpt on stderr with exit 3 and empty stdout. Configured credentials are masked before the 256-character message cap and escape conversion. Tests cover useful message text, an embedded secret crossing the clip boundary, control characters, and a bounded RPC code. Authorization retains its generic diagnostic and exit 4. An observed rejection still produces one read-only query and no G-code or retry. |
+| AI-04 | The simulator runner resolves the system GCC and Python3 aliases. If a required alias crosses `/etc/alternatives`, the runner synthesizes only that path to its resolved executable already beneath read-only `/usr`. A preflight invokes both tools in the isolated mount view. The prerequisites document uv 0.13.6 and the required managed Python 3.12.16 capabilities. Synthetic toolchain verification and full pinned-stack evidence are below. |
+| AI-05 | Accepted as reviewed. Exit 2 still covers invalid snapshots and invalid arguments. |
 
-Both local installs used websockets 16.1.1, passed `pip check`, and reported `klip 0.2.0`. The existing v0.1.1 macOS PTY corrections are inherited. This candidate had no hosted CI, native macOS or native ARM run during the sprint.
+## Local verification
 
-## Exact-wheel simulator
+| Check | Result |
+| --- | --- |
+| Focused Afterimage and CLI preview tests | PASS. 30 tests in 9.590 seconds with a preview wheel on Linux x86-64 CPython 3.11.18. |
+| Exact wheel, Linux x86-64 CPython 3.11.18 | PASS. 122 of 122 tests in 55.539 seconds. |
+| Exact sdist, Linux x86-64 CPython 3.14.4 | PASS. 122 of 122 tests in 61.448 seconds. |
+| Install and metadata | PASS. Both installed environments used websockets 16.1.1 and passed `uv pip check`. Both displayed help and `klip 0.2.0`. Each installed command reproduced all four example transcripts and their expected exit statuses with empty stderr. The wheel declares Python 3.10+, a single runtime dependency `websockets>=16,<17`, the `klip` entry point, and AGPL-3.0-only licensing. Both distributions contain the license. |
+| Regression scope | The installed suites exercise offline comparison with network calls prohibited, one-query capture, validation, authentication and TLS, deadline and interruption behavior, narrow-terminal and hidden mobile behavior, PTYs, stream separation, execution outcomes, bounded output and no automatic replay. The existing macOS PTY corrections are inherited and exercised locally on Linux. |
+| Alternatives-shaped environment | PASS on Linux x86-64. A synthetic read-only toolchain overlay reproduced exit 127 for both aliases under the old mount view. The corrected view resolved exactly the needed GCC and Python3 aliases, compiled and ran a C program, imported Python's standard library, and hid an unrelated alternatives file. The native host resolves the two paths directly. An actual Ubuntu host with both alternatives configured remains untested. |
 
-The pinned bench used Moonraker `73e8d797660c157ba5740820bef4238c5537e731`, Klipper `f7e0207c4e82c1961476874aad070b1dfc76667e`, a Linux-process software MCU, Linux x86-64, CPython 3.12.16, websockets 16.0, GCC 15.2.0, Bubblewrap 0.11.1 and uv 0.13.6. The bench checked the pinned dependency manifests and verified separate network, PID, mount and user namespaces, with loopback as the only network interface. Both probes used the exact built wheel below through a scratch launcher. The retained installation log and the disposable environment's `direct_url.json` identify the same checksum-verified wheel. The installed entry point's interpreter came from that environment, which the scratch Bubblewrap command mounted read-only. All nine installed module files also match the wheel and the pinned Git revision byte for byte.
+## Isolated software-MCU qualification
 
-The retained procedure used a fresh CPython 3.12.16 environment. It ran `uv pip install --offline --python "$bench/cli-env/bin/python" --no-deps 'websockets==16.0' "$wheel"`, checked the install, then invoked both committed probe scripts through the scratch launcher. The committed `run-upstream.sh` workflow instead installs the requested Git archive from source. Source installation confirms behavior against a revision, while installed module equality confirms code equivalence. The verified wheel checksum and installation record establish the distribution identity for the scratch runs.
+Pinned revisions: Moonraker `73e8d797660c157ba5740820bef4238c5537e731` and Klipper `f7e0207c4e82c1961476874aad070b1dfc76667e`. Environment: non-root Ubuntu 26.04.1 Linux x86-64, CPython 3.12.16, GCC 15.2.0, Bubblewrap 0.11.1 and uv 0.13.6. Upstream environments use the repository's three `tests/integration/*-requirements.txt` manifests. The CLI simulator uses websockets 16.0. Both probes check distinct network, PID, mount and user namespaces, loopback-only interfaces, no external routes, and no host home, USB, or system bus access before starting the pinned stack.
 
-- **Afterimage PASS, 11.937 seconds.** The same non-default starting state was set before both runs. Both absolute-mode booleans were false, speed factor was 0.85 and extrusion factor was 0.97. The leaking macro changed the speed factor to 0.5, producing exit 10 and `1 changed, 3 equal, 0 unavailable`. The corrected macro restored all observations, producing exit 0 and `0 changed, 4 equal, 0 unavailable`. Independent Moonraker status matched each capture. Its G-code store contained only the two intentional seed scripts and two demo macros. Comparisons ran after the stack stopped, with empty stderr.
-- **Existing upstream probe PASS, 16.172 seconds.** Authorization, rejected versus interrupted execution, simulated shutdown and unknown-command behavior passed. Both the pipe and file received all 4,096 ordered records and the matching completed result. Each passive observer also received 4,096 records. Pipe and file delivery took 0.507 and 0.517 seconds respectively.
+The first attempt passed toolchain preflight and stopped at a local fetch because of the host's per-user `/tmp` quota. For both retries a disposable shell wrapper redirected only the runner's scratch allocation to disk-backed storage via a symlink under the expected `/tmp` path. The committed runner, probe code, namespace guards, and source revision were unchanged. The runner's recorded exit was 0 in both cases. The enclosing tool session separately surfaced exit 1. Both probe logs contain their final PASS records, and the independent post-run audit verified the frozen dependency lists and all nine installed module bytes against the exact Git revision.
 
-The repository examples include captures from the rehearsal on the pinned bench, plus a clearly labeled synthetic incomplete pair. The exact candidate repeated the simulator outcome above. Use the [worked examples and exercise](AFTERIMAGE.md) to reproduce or facilitate the pending human acceptance check.
+- **Afterimage PASS, 26.170 seconds including setup.** The seeded state used relative coordinates and extrusion, speed factor 0.85 and extrusion factor 0.97. The leaking macro left speed factor 0.5, with exit 10 and one changed field. The corrected macro preserved all four original observations, with exit 0. Each capture matched independently queried Moonraker status. The command store held only the two deliberate seed scripts and the two macros. Both offline comparisons ran after shutdown.
+- **Core upstream regression PASS, 35.146 seconds including setup.** Unknown command and explicit error-like console text, partial script effects, backend loss, pre-dispatch rejection, authorization and software emergency stop behavior satisfied the existing assertions. Both pipe and file each delivered 4,096 ordered console records and the matching completed result. The passive observer received all 4,096 events in each case. Pipe delivery took 0.504 seconds and file delivery took 0.482 seconds.
 
-## Package evidence
+These two remediation runs establish source-revision qualification through the committed runner. The separately installed wheel and sdist suites establish artifact qualification.
 
-Built from a Git archive with CPython 3.13.18, build 1.6.1, setuptools 82.0.1, wheel 0.46.3, packaging 26.4 and pyproject-hooks 1.3.3. All 15 RECORD entries, nine wheel modules and 52 tracked sdist files matched the built and archived source. The sdist includes eight example files and the executable simulator runner. The package remains AGPL-3.0-only with the `klip` entry point, Python 3.10 or newer, and `websockets>=16,<17` as the single runtime package. The qualified artifacts remained local.
+### Recovered evidence for the original qualification
+
+The earlier product candidate was `d7176e3f288ecbfcf72343c68958c13f4a5d314b`. A fresh disposable CPython 3.12.16 environment installed the SHA-256-verified wheel through `uv pip install --offline --python "$bench/cli-env/bin/python" --no-deps 'websockets==16.0' "$wheel"`. The retained launch script, install output, distribution `direct_url.json`, interpreter path and manifests establish which artifact the two earlier probes used. The wheel SHA-256 is `3b5394b307df9fd6b101140c9cf9548a1da12fa539db3cb53124df4249522bf1`. All nine installed modules also match the wheel and that revision byte for byte. The earlier Afterimage and core probes passed via the scratch launcher in 11.937 and 16.172 seconds respectively. Independent review separately reproduced simulator behavior. It provided the arithmetic restoration observation used in the rounding fixture.
+
+## Candidate artifacts
+
+Built from the exact candidate's Git archive with CPython 3.13.18, build 1.6.1, setuptools 82.0.1, wheel 0.46.3, packaging 26.4, and pyproject-hooks 1.3.3. Recomputed and verified all 15 wheel RECORD entries, compared the nine installed-code modules against the Git export, and confirmed 56 sdist files match that export, including 11 example files. The examples ZIP contains those fixtures and the updated exercise from the same archive. The Python distributions remain local.
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `klipipe-0.2.0-py3-none-any.whl` | 35,173 | `3b5394b307df9fd6b101140c9cf9548a1da12fa539db3cb53124df4249522bf1` |
-| `klipipe-0.2.0.tar.gz` | 125,368 | `9c6e30fcfad6abe70496602f907ad6a60fc2cdd3a47102d565a08fa445ff90dc` |
-| `SHA256SUMS` | 184 | `1e0c992a496afea486e4789339b5d7ba435c04b793e4393febae3c38ccdbb741` |
-| Examples ZIP | 4,407 | `4bb625d644ab0c7e766039aa2849ddfd31471d1d250c183e6bcf2ff82414ca10` |
+| `klipipe-0.2.0-py3-none-any.whl` | 35,689 | `cdf1ad5350aa59fede2b036b862961c32a57a35485be86aec8eede12d0f5ed4d` |
+| `klipipe-0.2.0.tar.gz` | 133,955 | `376a637a5937a9eee5e65bfe33b0f40ae6a58781ebf3e3dc2cd3f723a1b6d2fb` |
+| `SHA256SUMS` | 184 | `eccfc5e6391483c6bb9b3db5e057feea4bdc9905201d9fe730e0c96f85df1dad` |
+| Examples ZIP | 5,695 | `c3ee938ec6a22e244e1d5e4bb1677fd5f208528b7fd29d58187d8510dfdcdc9e` |
 
-## Acceptance limits
+## Pending acceptance
 
-Capture samples four values once. Manual bracketing does not establish causality, exclude a transient change, account for other clients, or certify motion or physical safety. The simulator covers one pinned upstream version pair. No physical printer was operated. Independent review, human usability, and the consolidated hosted qualification remain pending for Sara and Dan. All four applicable canonical engineering references were retrieved.
+The [three-participant exercise](https://github.com/danielbrownjr/klipipe/blob/1fae8ab9044f2314364184a87112ff0fe78dc200/docs/AFTERIMAGE.md) still targets two accurate unaided reports within five minutes. The timed task now explicitly asks for the limits of causal attribution. The rounding pair is an optional follow-up. No participants were run. The final hosted matrix, including native macOS for this revision, remains pending. Simulation covers one pinned upstream pair and native Linux x86-64. Native ARM and physical printer operation remain unqualified. The snapshots sample four fields twice. A comparison cannot isolate other clients or delayed actions, recover changes between samples, or establish physical safety.
+
+All four applicable canonical engineering references were retrieved. Complete the owner-coordinated hosted run and human usability exercise before considering promotion.
