@@ -301,3 +301,10 @@ The two Witness publication commits are `2836423f590c4c2bf986c5170dec156ace17543
 An atomic SSH push published original Afterimage `566b0d4` and the clean Witness copy `37cb548`. SSH readback matched those branch tips and pinned main. The GitHub commit API returned the exact local messages for all three proposal commits offered for publication. Zero hosted runs were visible. Original proposal refs and worktrees remain intact.
 
 The workflow uses immutable Node 24 first-party checkouts and setup actions. It has only a manual trigger, with Linux CPython 3.10–3.15 and a current macOS job. Scratch actionlint passed. A CPython 3.15 smoke exposed a CLI incompatibility in the old build frontend. Build 1.6.1 replaced that frontend, and an installed Sprint 4 wheel then passed all 66 tests on 3.15.2. Next commit this workflow on the transition branch and prepare the release branch from that exact transition tip. Hosted CI remains unexecuted.
+
+
+## 2026-12-06T00:44:26Z — Freeze the first official beta candidate for qualification
+
+Release packaging assigns official version `0.1.0` and Beta metadata to the accepted internal v0.4.0 code. Added pip and pipx instructions, changelog, and release notes. The archive of experiment proposals remains in the Git tree and is pruned from the source distribution. The original qualification records keep their version labels. Product source, tests, and license remain byte-identical to the accepted implementation.
+
+Next test the exact Git archive with the installed wheel and source distribution, inspect package metadata and contents, run the pinned simulator, and compute artifact hashes. Continue qualification and delivery entries in a separate local records worktree once the release commit is frozen.
