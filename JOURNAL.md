@@ -308,3 +308,166 @@ The workflow uses immutable Node 24 first-party checkouts and setup actions. It 
 Release packaging assigns official version `0.1.0` and Beta metadata to the accepted internal v0.4.0 code. Added pip and pipx instructions, changelog, and release notes. The archive of experiment proposals remains in the Git tree and is pruned from the source distribution. The original qualification records keep their version labels. Product source, tests, and license remain byte-identical to the accepted implementation.
 
 Next test the exact Git archive with the installed wheel and source distribution, inspect package metadata and contents, run the pinned simulator, and compute artifact hashes. Continue qualification and delivery entries in a separate local records worktree once the release commit is frozen.
+
+
+## 2026-12-06T16:31:32Z — Open the terminal experience sprint
+
+The published v0.1.0 tag, local main and live remote main resolve to ee59e097a7bf848c8ec5236c638a2bff19de8010. The new feature/terminal-experience worktree starts there. The main worktree has a pre-existing ignore edit and two untracked ZIPs. Existing release records, proposal worktrees and the Afterimage branch remain separate.
+
+The sprint targets the terminal surface and compositor boundaries. Next inspect the current interactive reader, stdout drain, packaging and tests, and check the conventions that apply to a narrow terminal or redirected stream.
+
+
+## 2026-12-06T16:33:12Z — Choose a compact stream-aware console
+
+The existing console already reads canonical Unix stdin through the asyncio selector and races it against connection and output failures. The old prompt followed stdin alone into redirected stderr and left the interactive line open on EOF. The workflow only runs on workflow_dispatch. All four current canonical Sara and repository references resolved through Mem.
+
+Use a compact KliPipe connection header and a six-column prompt on terminal stderr. Report only the endpoint authority, omit the path, shorten the header by terminal width, and gate interactive presentation on both stdin and stderr being terminals. Follow mode needs only terminal stderr. Add grouped help with runnable examples. Use NO_COLOR and terminfo for color capability and confine semantic styling to CLI-owned text on stderr. Sources are the NO_COLOR specification and Python argparse, os and curses documentation. Keep the selector-based input and terminal driver erase/interrupt handling. Readline's blocking input path would need a separate architecture to preserve socket responsiveness, and implicit command recall adds a replay hazard. Defer custom editing, history and redraw. Next implement the presentation boundary and exercise it against PTYs and redirected streams.
+
+
+## 2026-12-06T16:35:26Z — Verify initial terminal behavior and correct narrow help
+
+The v0.1.1 candidate built as a wheel and sdist with the pinned release backend. The first preview found the raw argparse description exceeded the PTY width. Wrapping the description separately and shortening the examples fixed it. The installed CPython 3.14.4 wheel's 28-column help has no wider physical lines and reports klip 0.1.1. pip check passed.
+
+Focused installed tests passed 9 of 9. They reproduced the v0.1.0 prompt in redirected stderr and the JSON parsing failure when stderr and stdout shared the terminal. The candidate honors the narrow header, NO_COLOR, TERM=dumb, successful authorization boundary, clean redirects, terminal erase, EOF and real foreground Ctrl-C with one observed submission and exit 130. A disposable tmux pane and preview captures are in progress. Isolated upstream preflight found bubblewrap and the pinned software-MCU prerequisites. Next document behavior, finish the simulated and installed-package checks, and collect qualification evidence.
+
+
+## 2026-12-06T16:37:24Z — Freeze the v0.1.1 terminal candidate
+
+The first isolated pinned Moonraker/Klipper software-MCU run passed the existing authorization, partial effects, unknown outcome, alternative shutdown and 4,096-marker output checks. The initial 28-column tmux preview dropped the address entirely. The final header keeps the address without its scheme at that width, then falls back to connected at 22 columns. All eight focused PTY tests passed after that change. The final wheel previews confirmed the 28-column host and port, the plain narrow fallback, EOF, input editing, red error and yellow deadline diagnostics, Bash multiline input and clean JSON. Other captures were unchanged after normalizing the ephemeral port.
+
+Freeze the product code, tests and preview in the candidate commit. Build the wheel and sdist from a fresh Git archive of it and run the full installed suites. In parallel, rerun the isolated upstream probe against the updated runtime. The final report and journal will record actual results.
+
+
+## 2026-12-06T16:38:31Z — Confirm isolated upstream and preview delivery
+
+The final runtime passed the unchanged pinned software-MCU suite inside verified private network, PID, mount and user namespaces. Pipe and file each delivered 4,096 ordered console events, a matching completed result and exit 0. Each passive observer also received 4,096 records. Extra 40-column PTY checks observed one edited STATUS, clean redirected stdout and EOF 0, plus a follow announcement on stderr, broadcast-only stdout and SIGTERM 143.
+
+The two distributions built from the frozen Git archive match their generated manifest. All eight exact wheel modules match that source and the final preview and simulator wheel. The sdist contains the terminal module, tests, preview and license. The authorized Drive readback matched the preview's 3,671 bytes and SHA-256. The exact wheel and sdist installs are running the full suite. Next capture those totals and prepare the draft PR with its tested source identity.
+
+
+## 2026-12-06T16:39:06Z — Record full package suites before opening review
+
+Exact candidate bd76bd0321480fb657d1740924c265ae62d664d9 passed 74 of 74 tests from the installed wheel on CPython 3.11.18 in 29.769 seconds and 74 of 74 from the installed sdist on CPython 3.14.4 in 31.181 seconds. Both reported klip 0.1.1, rendered help, and passed pip check with websockets 16.1.1. With the full suites green, prepare the private draft PR. Use the checked-in manual-only workflow without dispatch. Keep the report and post-verification journal separate from the product candidate commit.
+
+
+## 2026-12-06T16:39:59Z — Verify the draft and prepare the qualification report
+
+The nondestructive SSH push created feature/terminal-experience on the private repository. GitHub reports draft PR #3 open against main at the tested candidate. Its published body matches the prepared text and the Actions run count is unchanged. Next record the package and simulator evidence in the sanitized report, upload it to the verified project folder, and deliver the final records on the draft branch.
+
+
+## 2026-12-06T16:40:29Z — Extend the sprint to mobile SSH and tmux
+
+Dan added explicit mobile presentation for iPhone Blink over SSH and tmux before final delivery. Draft PR #3 currently contains only the initial terminal candidate. The earlier desktop-only report is still an unpublished working file. Evaluate mobile locally before pushing it, and requalify the combined candidate.
+
+Next compare the existing interface at 24, 32, 40, 60 and 80 columns. Investigate how tty sizes propagate through tmux and how to keep resizing cosmetic while retaining the existing native erase, line submission and terminal signal behavior. The desktop and mobile previews will use isolated mocks and disposable tmux panes.
+
+
+## 2026-12-06T16:42:56Z — Design the unlisted mobile override and adaptive layout
+
+The baseline private tmux experiment resized a live window from 80 through 32 to 60 columns with input drafts pending. The existing line discipline preserved both commands and submitted each once. Blink's official documentation describes changing terminal size with pinch and sending Control keys from its keyboard. tmux window sizing can differ from the handheld viewport, so terminal-reported width is useful but does not identify the device.
+
+At 40 columns or fewer, choose a one-line session heading and a three-column k> prompt. Keep the destination when its authority fits, use a compact live heading for follow, and move keyboard guidance into the narrow help layout. Re-read the tty width at each new prompt. A resize during a draft will leave the tty's editing and wrapping alone. No environment fingerprint, custom editor or escape sequences for cursor movement are needed. Dan directed that --mobile be accepted as an unlisted override. Hide it from help and ordinary usage docs, and apply it only to terminal presentation. Next implement and evaluate the measured widths, resized drafts, and byte-for-byte output invariants.
+
+
+## 2026-12-06T16:43:49Z — Fix the smallest help viewport and check resizing
+
+The first installed mobile candidate prompted correctly at 24, 32, 40, 41, 60 and 80 columns, and the forced wide layout and machine-output checks passed. The 24-column help had one 25-column keyboard line. Independent capture and the focused suite both found it. Split that line so every key instruction fits. Direct PTY resize preserved a partial line across 80→24→80 and changed the prompt after submission. A tmux resize-up capture is being checked against the kernel-reported pane dimensions before drawing a conclusion. Next recapture and rerun the corrected candidate.
+
+
+## 2026-12-06T16:45:20Z — Freeze the mobile candidate after local evaluation
+
+The corrected installed wheel passed all 15 terminal tests, including exact completeness of a follow record wider than its pane. The earlier adjacent redirected-interactive case also passed during focused verification. Help fits at 24, 32, 40, 60 and 80 columns and omits the unlisted override. Mobile appears at 40 and below, desktop at 41 and above, and forcing mobile worked at 80. Backspace and Ctrl-U preserved exact submissions across direct PTY resizes. Interactive JSON, the unknown timeout, and confirmed failure with redirects retained their records and exit codes.
+
+The final mock previews used a real disposable tmux window. During the 80→32→60 sequence, tmux briefly announced 60 while the kernel PTY still reported 32. After the kernel width changed, the very next prompt returned to desktop. Both drafts were submitted once and the terminal received unchanged console text. The iPhone/Blink device itself was unavailable. Freeze this evaluated candidate, run the full suites from installed packages and check the pinned software MCU before updating the draft.
+
+
+## 2026-12-06T16:47:49Z — Record combined qualification before draft update
+
+The exact combined candidate 0c5c5a5c7c778ec44f79d5576b7ac59d005398c9 passed 81 of 81 installed tests from the wheel on CPython 3.11.18 in 32.228 seconds and 81 of 81 from the sdist on CPython 3.14.4 in 34.170 seconds. Both passed help, version and pip check. Package checksums, ASGI dependency metadata, entry point and AGPL license were checked. The preview and simulator wheel's eight Python modules match the exact archive wheel and Git source.
+
+The isolated simulator passed both 4,096-record sinks and all four additional mobile checks. Automatic 40 and forced 80 columns preserved one edited command each. Forced mobile with complete redirection produced exact JSON with empty stderr. Auto mobile follow kept the one-line announcement on stderr, with exit 143 on SIGTERM. Drive readback verified the final 4,503-byte comparison preview in the original file and project folder. Next deliver the combined report and update the private draft. No new hosted run is required.
+
+Correction to this entry: the dependency metadata verified was the websockets runtime requirement. ASGI is unrelated to Klipipe.
+
+
+## 2026-12-06T16:48:36Z — Verify report delivery and stage the evaluated draft update
+
+The Techbenders account returned the report in the designated Klipipe folder with 7,958 bytes and SHA-256 c9b89dad14f16cbb93482c07f5a881400cef3b0fa44fa26aa485c5f214071baf, equal to the local document. The final preview retains its original Drive link with the verified mobile and desktop captures. [Qualification report](https://drive.google.com/file/d/12iTX2JmpFeElcyav6b6aB3OhAdL7wpds/view) · [Terminal previews](https://drive.google.com/file/d/1G2hOG061snMlY-q0JpSFoM4DjwDrb6RA/view)
+
+The mobile layout has passed focused, package, tmux and simulator checks. Update the existing draft now that the extended candidate has been evaluated. Keep the hidden override out of the draft's user-facing examples and verify the actual published title, description and head.
+
+
+## 2026-12-06T16:49:12Z — Close the sprint with the mobile candidate in draft review
+
+SSH and the PR API confirmed that draft PR #3 advances to the evaluated mobile candidate 0c5c5a5. The direct GitHub readback matched the prepared commit message and draft description, including both verified Drive links. The draft is open against main and the Actions run count is unchanged. Record the report and journal in a documentation-only follow-up. The next review can include the real iPhone/Blink viewport, which was unavailable for this sprint's local tests.
+
+
+## 2026-12-06T17:17:11Z — Open v0.1.1 final remediation
+
+The clean terminal worktree and open private draft PR #3 share the expected head 483dec273f5319afc7a46b870e07870f9df84973. The independent disposition supplied for this assignment is approve with nonblocking recommendations. Scope is T-2 compact target identity and T-4 in-flight Ctrl-C formatting. Next reproduce those cases against the baseline, then make bounded presentation changes. Hosted CI is reserved for the consolidated run coordinated by Sara and Dan.
+
+
+## 2026-12-06T17:19:02Z — Reproduce both findings and bound the fixes
+
+A child-only DNS shim mapped a long synthetic printer hostname to a loopback Moonraker mock. The installed baseline showed bare KliPipe in 24- and 32-column interactive sessions and forced compact at 60, and only KliPipe live in 40-column follow. Desktop at 80 retained the full origin. A controlling PTY with ECHOCTL reproduced GET_POSITION, then ^Cklip on the same diagnostic line. The redirected text and JSON cases and attached SIGTERM control retained their exact outputs.
+
+For T-2, fit a printable, credential-masked authority into the mobile title. Use an ASCII truncation mark, keep explicit ports when there is room for a useful host prefix, and keep IPv6 brackets. Preserve the whole redaction marker when the masked authority cannot fit. For T-4, prefix the existing in-flight warning with a newline only for SIGINT on human terminal stderr. This preserves the first-signal decision, request outcome, bytes on redirected stderr and JSON. Neither change needs a line editor, transport changes or additional dependencies.
+
+
+## 2026-12-06T17:21:31Z — Freeze the focused product candidate
+
+The installed preview passed 17 terminal cases and eight target-identity cases. The human PTY transcript now separates ^C from the warning, with one submitted command and exit 130. The redirected and JSON diagnostics matched baseline bytes, and SIGTERM remained 143. T-2 retained compact authorities in 24-, 32- and 40-column PTYs, forced compact at 60 and full desktop at 80. Width, IPv6 brackets, explicit ports, synthetic credential masking and printable authority handling passed focused checks. A code inspection also found that a numeric hostname without a colon could be mistaken for a port. The final implementation requires the separator, with an added regression assertion to be tested in the exact suite.
+
+T-1 asynchronous prompt redrawing, T-3 hidden-option abbreviation, T-5 help below 24 columns and O-2 peer-supplied terminal control characters are deferred. O-1 is accepted as intentional per the review disposition. Next build the exact committed product candidate and run both installed suites.
+
+
+## 2026-12-06T17:23:11Z — Verify and retain the exact v0.1.1 candidate artifacts
+
+Product revision 198741309e82d86c9b550c25ea466d3a8bd947f6 passed 91 of 91 tests as an installed wheel on CPython 3.11.18 in 34.104 seconds and 91 of 91 as an installed sdist on CPython 3.14.4 in 36.193 seconds. Both isolated installs printed klip 0.1.1, showed help without the unlisted override and passed pip check with websockets 16.1.1. The wheel's 14 RECORD entries, eight source modules, license and entry point verified. All 39 tracked sdist files matched the archived candidate. The two qualified distributions and verified manifest are retained in archives/release-v0.1.1-candidate-1987413.
+
+GitHub review readback confirmed the triage and records O-1 as the accepted removal of prompts from redirected stderr, including combined-stream logging. Next update the existing report with this candidate, artifact identities and the open acceptance gates, then deliver the verified report and advance the draft branch.
+
+
+## 2026-12-06T17:24:48Z — Verify report delivery before advancing the draft
+
+The existing project Drive file was updated in place. Readback under the Techbenders account confirms its Klipipe parent folder, 12,258 bytes and SHA-256 d80c3aa12ffb8becc50bdebf14c049416712d364735d66cb362e002edf8769fa. The report identifies the exact tested product candidate and the outstanding hosted CI and owner terminal gates. [Verified qualification report](https://drive.google.com/file/d/12iTX2JmpFeElcyav6b6aB3OhAdL7wpds/view)
+
+Next fast-forward the existing draft branch, verify the product commit at GitHub, and deliver the report and journal in a documentation-only follow-up.
+
+
+## 2026-12-06T17:25:22Z — Confirm the product candidate at GitHub
+
+The Git push fast-forwarded only feature/terminal-experience to 198741309e82d86c9b550c25ea466d3a8bd947f6. SSH and GitHub commit readback confirmed the revision and explicit commit message. Immediately after the push the PR view still showed the old head. The direct pull-request API subsequently agreed with SSH and showed PR #3 open and draft against main. The Actions run count is unchanged. Commit this report and journal as the documentation-only follow-up, with the consolidated CI run and owner acceptance still pending.
+
+
+## 2026-12-06T17:38:56Z — Open Darwin PTY remediation
+
+The clean terminal worktree and draft PR #3 both start at 61631c40c086d31b286dfc6e611df0c7d8de4f6c. Actions run 47679668973 confirms six Linux jobs passed and macOS 15 / CPython 3.15.2 failed. First inspect the exact log order and descriptor ownership. The task is to correct a demonstrated portability defect, preserve coverage, and prepare targeted macOS verification after local testing.
+
+
+## 2026-12-06T17:41:41Z — Trace the Darwin exit wait and select a harness correction
+
+All 24 macOS errors end in the shared fixture's second five-second wait, after kill, at test_terminal.py:145. The stack is in Process.wait after asyncio has read any redirected pipes. Auth rejection, Ctrl-D after a prompt, interrupt diagnostics and one-shot console text all leave final bytes on the PTY master while the test waits. Help and interactive JSON with an active master reader passed. So did follow with its final header already read and cases with both output streams redirected.
+
+Apple XNU kern_exit.c calls ttywait during controlling-terminal session-leader exit. tty.c waits for the tty output queue to drain. The fixture uses setsid and TIOCSCTTY, then stops draining the master between prompt reads and process exit. This explains the observed cases, including the one-shot case that never watches stdin. The CPython supervisor stack is waiting for completion, and the log provides no evidence of a broken G-code or stdin path. Keep the real terminal and asyncio, drain master and redirected pipes during exit, close the parent's slave copy once spawned, and preserve the first error if cleanup also fails. Add a bounded backpressure regression that exposes wait-before-read on Linux. Add a default-off macOS-only dispatch option while preserving the full default matrix. Do not dispatch it during this handoff.
+
+
+## 2026-12-06T17:44:30Z — Freeze the PTY harness candidate and targeted workflow
+
+The first corrected harness passed all 26 focused terminal and authority tests on installed CPython 3.14.4 in 6.717 seconds. In a disposable checkout, the same 64 KiB terminal-output case with the old wait-first harness failed on Linux with exit 1 instead of 0 after 4.214 seconds. The revised readers drain the PTY and pipes concurrently, distinguish EOF from an unexpected read error, and close the unused parent slave immediately after spawn. A cleanup regression reaps a real child, injects a teardown failure and confirms the original test error survives. The five-second bound is unchanged. Timeout messages record the PID, return status and bytes captured rather than dropping the primary failure.
+
+Actionlint 1.7.12 accepted the applied workflow. Its macos_only input defaults to false. The normal calculation keeps the six Linux jobs plus macOS, while the targeted input excludes the Linux rows and retains the same macOS job. The existing failed run can only be rerun at its original SHA. Next commit the harness and workflow, build from the exact corrected revision and run complete local suites. Native macOS validation remains pending.
+
+
+## 2026-12-06T17:46:18Z — Verify both installed suites and prepare qualification delivery
+
+Exact harness revision 4afb631e9ee7b8568b0b1447e269a09fe2628c2e passed 92 of 92 tests with the installed wheel on Linux CPython 3.11.18 in 34.938 seconds and 92 of 92 with the installed sdist on Linux CPython 3.14.4 in 37.130 seconds. Both passed pip check and klip 0.1.1 help and version checks. The rebuilt wheel's 14 member payloads equal the prior locally qualified wheel. The sdist contains both revised terminal test files. No release artifact was published.
+
+The failed hosted run belongs to the earlier head. The corrected head still needs a targeted macOS job and no new hosted run has been requested. Next recheck the focused tests from the exact archive, update the existing qualification report and deliver the branch for the macOS-only verification.
+
+
+## 2026-12-06T17:47:22Z — Record focused recheck and targeted CI handoff
+
+The exact archive passed all 26 focused terminal and identity tests in 6.697 seconds. The qualification report now records the failed macOS run, source-backed teardown mechanism, Linux reproduction and recheck, and macos_only dispatch procedure for the corrected head. Drive readback matched 17,195 bytes and SHA-256 82a4123cc32c17beef2893437c4014451a24a9706563b2afbf2ed3fdc2f6723d in the existing Klipipe folder. [Verified qualification report](https://drive.google.com/file/d/12iTX2JmpFeElcyav6b6aB3OhAdL7wpds/view)
+
+Commit the qualification record, fast-forward only the existing draft branch, and verify its exact head. The native macOS run is prepared for owner coordination and has not been dispatched.

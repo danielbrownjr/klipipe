@@ -3,14 +3,17 @@ import asyncio
 import itertools
 import json
 import os
+import shutil
 import signal
 import sys
+import textwrap
 from importlib.metadata import version
 
 from .client import Moonraker
 from .config import auth_headers, endpoint, is_cleartext_remote, positive_timeout
 from .errors import ClientError, RpcError
 from .streams import DIAGNOSTIC_DRAIN_TIMEOUT, INTERRUPT_DRAIN_TIMEOUT, StreamWriter
+from .terminal import columns, compact_authority, connection_label, mobile_layout, styled, supports_color
 
 PROBE_TIMEOUT = 5.0
 FALLBACK_MESSAGE_CHARS = 1024
@@ -22,13 +25,17 @@ class InputError(ClientError):
 
 
 class Output:
-    def __init__(self, as_json: bool, secret: str):
+    def __init__(self, as_json: bool, secret: str, *, mobile: bool):
         self.as_json = as_json
         self.secret = secret
+        self.mobile = mobile
         self.stdout = StreamWriter(sys.stdout, "stdout")
         self.stderr = StreamWriter(sys.stderr, "stderr")
+        self.human_terminal = not as_json and sys.stderr is not None and sys.stderr.isatty()
+        self.color = self.human_terminal and supports_color(sys.stderr)
         self.reported_failure = False
         self.reported_redaction = False
+        self.interrupt_echo_line = False
 
     @property
     def failure(self):
@@ -40,8 +47,37 @@ class Output:
     def redact(self, text: str) -> str:
         return text.replace(self.secret, "[redacted]") if self.secret else text
 
-    def diagnostic(self, text: str) -> None:
-        self.stderr.write(f"klip: {text}\n")
+    def diagnostic(self, text: str, *, warning: bool = False, new_line: bool = False) -> None:
+        prefix = styled("klip:", "33" if warning else "31", enabled=self.color)
+        line_break = "\n" if new_line else ""
+        self.stderr.write(f"{line_break}{prefix} {text}\n")
+
+    def connected(self, url: str, *, following: bool) -> None:
+        width = columns(sys.stderr)
+        brand = "KliPipe"
+        title = styled(brand, "1;36", enabled=self.color)
+        address = connection_label(url)
+        authority = self.redact(address.partition("://")[2])
+        if mobile_layout(width, self.mobile):
+            mode = " live" if following else ""
+            target = compact_authority(authority, width - len(brand) - len(mode) - 2)
+            if target:
+                mode += f"  {target}"
+            self.stderr.write(title + mode + "\n")
+            return
+
+        detail = ""
+        for candidate in (self.redact(address), authority, "connected"):
+            if candidate and len(brand) + 3 + len(candidate) <= width:
+                detail = f" | {candidate}"
+                break
+        hint = "Following  |  Ctrl-C exits" if following else "Enter sends  |  Ctrl-D exits"
+        self.stderr.write(title + detail + "\n" + (hint + "\n" if len(hint) <= width else ""))
+
+    def prompt(self) -> None:
+        # A resize takes effect at the next prompt. The tty owns the active line.
+        marker = "k>" if mobile_layout(columns(sys.stderr), self.mobile) else "klip>"
+        self.stderr.write(styled(marker, "1;36", enabled=self.color) + " ")
 
     def report_failure(self, *, completed: bool = False) -> None:
         if self.failure is not None and not self.reported_failure:
@@ -71,7 +107,9 @@ class Output:
             self.write(json.dumps(event))
         else:
             if masked != text and not self.reported_redaction:
-                self.diagnostic("console text matched the configured credential and was redacted")
+                self.diagnostic(
+                    "console text matched the configured credential and was redacted", warning=True,
+                )
                 self.reported_redaction = True
             self.write(masked)
 
@@ -159,24 +197,75 @@ class InteractiveInput:
             raise InputError("interactive input is not valid UTF-8") from None
 
 
-def parser() -> argparse.ArgumentParser:
-    command = argparse.ArgumentParser(prog="klip", description="Use the Moonraker G-code console.")
-    command.add_argument("--version", action="version", version=f"%(prog)s {version('klipipe')}")
-    command.add_argument("--host", help="Moonraker hostname or IP (default: 127.0.0.1)")
-    command.add_argument("--port", type=int, help="Moonraker port (default: 7125)")
-    command.add_argument("--url", help="full ws:// or wss:// endpoint")
-    command.add_argument("--connect-timeout", type=positive_timeout, default=5.0,
-                         metavar="SECONDS", help="WebSocket open timeout (default: 5)")
-    command.add_argument("--timeout", type=positive_timeout, metavar="SECONDS",
-                         help="G-code RPC deadline (default: no deadline)")
-    command.add_argument("--allow-insecure-auth", action="store_true",
-                         help="allow credentials over cleartext to a non-loopback endpoint")
-    command.add_argument("--json", action="store_true", help="emit JSON Lines events")
-    modes = command.add_mutually_exclusive_group()
-    modes.add_argument("--follow", action="store_true", help="stream live console broadcasts")
-    modes.add_argument("--interactive", action="store_true", help="send a command per input line")
+def parser(argv: list[str]) -> argparse.ArgumentParser:
+    terminal = sys.stdout is not None and sys.stdout.isatty()
+    terminal_width = columns(sys.stdout) if terminal else shutil.get_terminal_size().columns
+    options = itertools.takewhile(lambda argument: argument != "--", argv)
+    compact = terminal and mobile_layout(terminal_width, "--mobile" in options)
+    width = max(24, terminal_width - 1)
+
+    def formatter(prog):
+        return argparse.RawDescriptionHelpFormatter(prog, width=width, max_help_position=23)
+
+    def help_text(desktop, mobile):
+        return mobile if compact else desktop
+
+    examples = (
+        'Examples:\n'
+        '  klip "GET_POSITION"\n'
+        '  klip < script.gcode\n'
+        '  klip --interactive\n'
+        '  klip --json --follow'
+    )
+    keys = (
+        'Try: klip --interactive\n\n'
+        'Keys:\n'
+        '  Enter sends\n'
+        '  ^U clears the line\n'
+        '  ^D exits if empty.\n'
+        '  ^C disconnects.'
+    )
+    command = argparse.ArgumentParser(
+        prog="klip",
+        usage="%(prog)s [OPTIONS]" + (" " if width >= 29 else "\n       ") + "[GCODE]",
+        description=textwrap.fill(help_text(
+            "KliPipe opens the Klipper G-code console through Moonraker.",
+            "KliPipe / Moonraker",
+        ), width),
+        formatter_class=formatter,
+        epilog=help_text(examples, keys),
+    )
+    # Python 3.14+ adds argparse coloring. Use plain help across Python versions.
+    command.color = False
+    command.add_argument("--version", action="version", version=f"%(prog)s {version('klipipe')}",
+                         help="show version and exit")
     command.add_argument("gcode", nargs="*", metavar="GCODE",
-                         help="one quoted G-code script (default: read stdin)")
+                         help=help_text("one quoted script, or read a script from stdin", "script or stdin"))
+
+    session_options = command.add_argument_group("Session")
+    modes = session_options.add_mutually_exclusive_group()
+    modes.add_argument("--interactive", action="store_true",
+                       help=help_text("send one command per input line", "send input lines"))
+    modes.add_argument("--follow", action="store_true",
+                       help=help_text("stream live console broadcasts", "watch broadcasts"))
+    duration = help_text("SECONDS", "SEC")
+    session_options.add_argument("--timeout", type=positive_timeout, metavar=duration,
+                                 help=help_text("G-code RPC deadline (default: none)", "deadline (none)"))
+
+    connection = command.add_argument_group("Connection")
+    connection.add_argument("--host", help=help_text("Moonraker hostname or IP (default: 127.0.0.1)",
+                                                     "host (127.0.0.1)"))
+    connection.add_argument("--port", type=int, help=help_text("Moonraker port (default: 7125)", "port (7125)"))
+    connection.add_argument("--url", metavar="URL", help=help_text("full ws:// or wss:// endpoint", "ws:// or wss://"))
+    connection.add_argument("--connect-timeout", type=positive_timeout, default=5.0, metavar=duration,
+                            help=help_text("WebSocket open timeout (default: 5)", "open timeout (5s)"))
+    connection.add_argument("--allow-insecure-auth", action="store_true", help=help_text(
+        "allow credentials over cleartext to a non-loopback endpoint", "allow cleartext auth",
+    ))
+
+    output = command.add_argument_group("Output")
+    output.add_argument("--json", action="store_true", help="emit JSON Lines events")
+    output.add_argument("--mobile", action="store_true", help=argparse.SUPPRESS)
     return command
 
 
@@ -193,7 +282,7 @@ async def execute(client: Moonraker, output: Output, request_id: int, script: st
         detail = output.redact(str(exc))
         message = f"Moonraker RPC {exc.code}: {detail}"
         if exc.execution_unknown:
-            output.diagnostic(f"execution outcome unknown: {message}")
+            output.diagnostic(f"execution outcome unknown: {message}", warning=True)
             return await output.finish(request_id, "unknown", 6, detail, exc.code)
         output.diagnostic(message)
         return await output.finish(
@@ -203,10 +292,13 @@ async def execute(client: Moonraker, output: Output, request_id: int, script: st
     except ClientError as exc:
         if not exc.may_have_sent:
             raise
-        output.diagnostic(f"execution outcome unknown: {exc}")
+        output.diagnostic(f"execution outcome unknown: {exc}", warning=True)
         return await output.finish(request_id, "unknown", 6, str(exc))
     except asyncio.CancelledError:
-        output.diagnostic("interrupted with a request in flight (execution outcome unknown)")
+        output.diagnostic(
+            "interrupted with a request in flight (execution outcome unknown)",
+            warning=True, new_line=output.interrupt_echo_line,
+        )
         await output.finish(request_id, "unknown", 6, "interrupted")
         raise
 
@@ -227,6 +319,8 @@ async def session(args, url: str, headers: dict[str, str], output: Output, scrip
         if not isinstance(probe, dict) or type(probe.get("websocket_id")) is not int:
             raise ClientError("invalid reply to the WebSocket authorization check")
         if args.follow:
+            if output.human_terminal:
+                output.connected(url, following=True)
             await asyncio.wait((client.reader, output.stdout.failed), return_when=asyncio.FIRST_COMPLETED)
             if output.failure is not None:
                 raise output.failure
@@ -234,11 +328,19 @@ async def session(args, url: str, headers: dict[str, str], output: Output, scrip
 
         source = InteractiveInput()
         terminal = sys.stdin.isatty()
+        show_prompt = terminal and output.human_terminal
+        if show_prompt:
+            output.connected(url, following=False)
         exit_code = 0
         while True:
-            if terminal:
-                output.stderr.write("klip> ")
-            line = await source.line(client, output)
+            if show_prompt:
+                output.prompt()
+            line = None
+            try:
+                line = await source.line(client, output)
+            finally:
+                if show_prompt and line is None:
+                    output.stderr.write("\n")
             if line is None:
                 return exit_code
             if line.strip():
@@ -251,7 +353,7 @@ async def session(args, url: str, headers: dict[str, str], output: Output, scrip
 
 async def run(args, url: str, headers: dict[str, str], secret: str, script: str,
               warn_cleartext: bool) -> int:
-    output = Output(args.json, secret)
+    output = Output(args.json, secret, mobile=args.mobile)
     loop = asyncio.get_running_loop()
     task = asyncio.current_task()
     interrupted = None
@@ -260,13 +362,16 @@ async def run(args, url: str, headers: dict[str, str], secret: str, script: str,
         nonlocal interrupted
         if interrupted is None:
             interrupted = signum
+            output.interrupt_echo_line = signum == signal.SIGINT and output.human_terminal
             task.cancel()
 
     for signum in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(signum, terminate, signum)
     try:
         if warn_cleartext:
-            output.diagnostic("warning: sending Moonraker credentials over an unencrypted connection")
+            output.diagnostic(
+                "warning: sending Moonraker credentials over an unencrypted connection", warning=True,
+            )
             await output.stderr.drain(maximum=DIAGNOSTIC_DRAIN_TIMEOUT)
         try:
             status = await session(args, url, headers, output, script)
@@ -297,8 +402,9 @@ async def run(args, url: str, headers: dict[str, str], secret: str, script: str,
 
 
 def main() -> int:
-    command = parser()
-    args = command.parse_args()
+    argv = sys.argv[1:]
+    command = parser(argv)
+    args = command.parse_args(argv)
     if args.gcode and (args.follow or args.interactive):
         command.error("G-code arguments cannot be combined with --follow or --interactive")
     if len(args.gcode) > 1:
