@@ -379,3 +379,24 @@ The first installed mobile candidate prompted correctly at 24, 32, 40, 41, 60 an
 The corrected installed wheel passed all 15 terminal tests, including exact completeness of a follow record wider than its pane. The earlier adjacent redirected-interactive case also passed during focused verification. Help fits at 24, 32, 40, 60 and 80 columns and omits the unlisted override. Mobile appears at 40 and below, desktop at 41 and above, and forcing mobile worked at 80. Backspace and Ctrl-U preserved exact submissions across direct PTY resizes. Interactive JSON, the unknown timeout, and confirmed failure with redirects retained their records and exit codes.
 
 The final mock previews used a real disposable tmux window. During the 80→32→60 sequence, tmux briefly announced 60 while the kernel PTY still reported 32. After the kernel width changed, the very next prompt returned to desktop. Both drafts were submitted once and the terminal received unchanged console text. The iPhone/Blink device itself was unavailable. Freeze this evaluated candidate, run the full suites from installed packages and check the pinned software MCU before updating the draft.
+
+
+## 2026-12-06T16:47:49Z — Record combined qualification before draft update
+
+The exact combined candidate 0c5c5a5c7c778ec44f79d5576b7ac59d005398c9 passed 81 of 81 installed tests from the wheel on CPython 3.11.18 in 32.228 seconds and 81 of 81 from the sdist on CPython 3.14.4 in 34.170 seconds. Both passed help, version and pip check. Package checksums, ASGI dependency metadata, entry point and AGPL license were checked. The preview and simulator wheel's eight Python modules match the exact archive wheel and Git source.
+
+The isolated simulator passed both 4,096-record sinks and all four additional mobile checks. Automatic 40 and forced 80 columns preserved one edited command each. Forced mobile with complete redirection produced exact JSON with empty stderr. Auto mobile follow kept the one-line announcement on stderr, with exit 143 on SIGTERM. Drive readback verified the final 4,503-byte comparison preview in the original file and project folder. Next deliver the combined report and update the private draft. No new hosted run is required.
+
+Correction to this entry: the dependency metadata verified was the websockets runtime requirement. ASGI is unrelated to Klipipe.
+
+
+## 2026-12-06T16:48:36Z — Verify report delivery and stage the evaluated draft update
+
+The Techbenders account returned the report in the designated Klipipe folder with 7,958 bytes and SHA-256 c9b89dad14f16cbb93482c07f5a881400cef3b0fa44fa26aa485c5f214071baf, equal to the local document. The final preview retains its original Drive link with the verified mobile and desktop captures. [Qualification report](https://drive.google.com/file/d/12iTX2JmpFeElcyav6b6aB3OhAdL7wpds/view) · [Terminal previews](https://drive.google.com/file/d/1G2hOG061snMlY-q0JpSFoM4DjwDrb6RA/view)
+
+The mobile layout has passed focused, package, tmux and simulator checks. Update the existing draft now that the extended candidate has been evaluated. Keep the hidden override out of the draft's user-facing examples and verify the actual published title, description and head.
+
+
+## 2026-12-06T16:49:12Z — Close the sprint with the mobile candidate in draft review
+
+SSH and the PR API confirmed that draft PR #3 advances to the evaluated mobile candidate 0c5c5a5. The direct GitHub readback matched the prepared commit message and draft description, including both verified Drive links. The draft is open against main and the Actions run count is unchanged. Record the report and journal in a documentation-only follow-up. The next review can include the real iPhone/Blink viewport, which was unavailable for this sprint's local tests.
