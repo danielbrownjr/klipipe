@@ -115,7 +115,7 @@ class TerminalIdentityTests(unittest.IsolatedAsyncioTestCase):
                             self.assert_compact_long_heading(heading, width, port)
                         self.assertNotIn(b"test-proxy", startup)
                         os.write(tty, b"\x04")
-                        out, _ = await asyncio.wait_for(process.communicate(), fixture.WAIT)
+                        out, _, _ = await fixture.communicate_terminal(process, tty)
                     self.assertEqual((process.returncode, out), (0, b""))
 
     async def test_short_interactive_authority_remains_unchanged_at_24_columns(self):
@@ -129,7 +129,7 @@ class TerminalIdentityTests(unittest.IsolatedAsyncioTestCase):
                 startup = await fixture.read_until(tty, fixture.MOBILE_PROMPT)
                 self.assertEqual(fixture.plain(startup).splitlines()[0], f"KliPipe  rig:{port}".encode())
                 os.write(tty, b"\x04")
-                out, _ = await asyncio.wait_for(process.communicate(), fixture.WAIT)
+                out, _, _ = await fixture.communicate_terminal(process, tty)
         self.assertEqual((process.returncode, out), (0, b""))
 
     async def test_follow_preserves_target_and_broadcast_on_separate_streams(self):
@@ -149,7 +149,7 @@ class TerminalIdentityTests(unittest.IsolatedAsyncioTestCase):
                         )
                         line = await asyncio.wait_for(process.stdout.readline(), fixture.WAIT)
                         os.write(tty, b"\x03")
-                        out, _ = await asyncio.wait_for(process.communicate(), fixture.WAIT)
+                        out, _, _ = await fixture.communicate_terminal(process, tty)
                     self.assertEqual((process.returncode, line + out), (130, b"// mock follow\n"))
 
     async def test_credential_match_is_redacted_before_mobile_fit(self):
@@ -174,5 +174,5 @@ class TerminalIdentityTests(unittest.IsolatedAsyncioTestCase):
                                   if line.startswith(b"KliPipe")]
                         self.assertEqual(titles, [heading])
                         os.write(tty, b"\x04")
-                        out, _ = await asyncio.wait_for(process.communicate(), fixture.WAIT)
+                        out, _, _ = await fixture.communicate_terminal(process, tty)
                     self.assertEqual((process.returncode, out), (0, b""))

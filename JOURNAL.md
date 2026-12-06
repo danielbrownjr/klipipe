@@ -438,3 +438,22 @@ Next fast-forward the existing draft branch, verify the product commit at GitHub
 ## 2026-12-06T17:25:22Z — Confirm the product candidate at GitHub
 
 The Git push fast-forwarded only feature/terminal-experience to 198741309e82d86c9b550c25ea466d3a8bd947f6. SSH and GitHub commit readback confirmed the revision and explicit commit message. Immediately after the push the PR view still showed the old head. The direct pull-request API subsequently agreed with SSH and showed PR #3 open and draft against main. The Actions run count is unchanged. Commit this report and journal as the documentation-only follow-up, with the consolidated CI run and owner acceptance still pending.
+
+
+## 2026-12-06T17:38:56Z — Open Darwin PTY remediation
+
+The clean terminal worktree and draft PR #3 both start at 61631c40c086d31b286dfc6e611df0c7d8de4f6c. Actions run 47679668973 confirms six Linux jobs passed and macOS 15 / CPython 3.15.2 failed. First inspect the exact log order and descriptor ownership. The task is to correct a demonstrated portability defect, preserve coverage, and prepare targeted macOS verification after local testing.
+
+
+## 2026-12-06T17:41:41Z — Trace the Darwin exit wait and select a harness correction
+
+All 24 macOS errors end in the shared fixture's second five-second wait, after kill, at test_terminal.py:145. The stack is in Process.wait after asyncio has read any redirected pipes. Auth rejection, Ctrl-D after a prompt, interrupt diagnostics and one-shot console text all leave final bytes on the PTY master while the test waits. Help and interactive JSON with an active master reader passed. So did follow with its final header already read and cases with both output streams redirected.
+
+Apple XNU kern_exit.c calls ttywait during controlling-terminal session-leader exit. tty.c waits for the tty output queue to drain. The fixture uses setsid and TIOCSCTTY, then stops draining the master between prompt reads and process exit. This explains the observed cases, including the one-shot case that never watches stdin. The CPython supervisor stack is waiting for completion, and the log provides no evidence of a broken G-code or stdin path. Keep the real terminal and asyncio, drain master and redirected pipes during exit, close the parent's slave copy once spawned, and preserve the first error if cleanup also fails. Add a bounded backpressure regression that exposes wait-before-read on Linux. Add a default-off macOS-only dispatch option while preserving the full default matrix. Do not dispatch it during this handoff.
+
+
+## 2026-12-06T17:44:30Z — Freeze the PTY harness candidate and targeted workflow
+
+The first corrected harness passed all 26 focused terminal and authority tests on installed CPython 3.14.4 in 6.717 seconds. In a disposable checkout, the same 64 KiB terminal-output case with the old wait-first harness failed on Linux with exit 1 instead of 0 after 4.214 seconds. The revised readers drain the PTY and pipes concurrently, distinguish EOF from an unexpected read error, and close the unused parent slave immediately after spawn. A cleanup regression reaps a real child, injects a teardown failure and confirms the original test error survives. The five-second bound is unchanged. Timeout messages record the PID, return status and bytes captured rather than dropping the primary failure.
+
+Actionlint 1.7.12 accepted the applied workflow. Its macos_only input defaults to false. The normal calculation keeps the six Linux jobs plus macOS, while the targeted input excludes the Linux rows and retains the same macOS job. The existing failed run can only be rerun at its original SHA. Next commit the harness and workflow, build from the exact corrected revision and run complete local suites. Native macOS validation remains pending.

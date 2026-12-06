@@ -1,4 +1,5 @@
 import asyncio
+import errno
 import fcntl
 import importlib.util
 import json
@@ -14,6 +15,7 @@ import termios
 import unittest
 from contextlib import asynccontextmanager
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from .mock_moonraker import moonraker, notify, receive, reject, respond
@@ -53,17 +55,21 @@ def terminfo_reports_color():
     return False
 
 
-def pending(master):
+def read_available(master):
     data = bytearray()
     while True:
         try:
             chunk = os.read(master, 4096)
         except BlockingIOError:
-            break
+            return bytes(data), False
+        except OSError as error:
+            if error.errno != errno.EIO:
+                raise
+            # Linux reports a closed PTY slave as EIO on the master.
+            return bytes(data), True
         if not chunk:
-            break
+            return bytes(data), True
         data.extend(chunk)
-    return bytes(data)
 
 
 def resize_terminal(fd, width):
@@ -77,7 +83,8 @@ async def read_until(master, marker):
 
     def on_readable():
         try:
-            data.extend(pending(master))
+            chunk, eof = read_available(master)
+            data.extend(chunk)
         except OSError as error:
             loop.remove_reader(master)
             found.set_exception(error)
@@ -85,6 +92,9 @@ async def read_until(master, marker):
         if marker in plain(data):
             loop.remove_reader(master)
             found.set_result(bytes(data))
+        elif eof:
+            loop.remove_reader(master)
+            found.set_exception(EOFError(f"PTY closed before {marker!r}"))
 
     loop.add_reader(master, on_readable)
     try:
@@ -93,18 +103,41 @@ async def read_until(master, marker):
         loop.remove_reader(master)
 
 
-async def read_until_exit(process, master):
+async def communicate_terminal(process, master):
+    """Read terminal output alongside any redirected pipes and child exit."""
     loop = asyncio.get_running_loop()
     data = bytearray()
+    read_error = None
 
-    def on_readable():
-        data.extend(pending(master))
+    def drain():
+        nonlocal read_error
+        try:
+            chunk, eof = read_available(master)
+        except OSError as error:
+            read_error = error
+            eof = True
+        else:
+            data.extend(chunk)
+        if eof:
+            loop.remove_reader(master)
 
-    loop.add_reader(master, on_readable)
+    # Darwin can hold a session leader in exit until its PTY output is read.
+    loop.add_reader(master, drain)
     try:
-        await asyncio.wait_for(process.wait(), WAIT)
-        on_readable()
-        return bytes(data)
+        try:
+            out, err = await asyncio.wait_for(process.communicate(), WAIT)
+        except asyncio.TimeoutError as error:
+            if read_error is not None:
+                raise read_error from None
+            raise asyncio.TimeoutError(
+                f"PTY child {process.pid} did not finish "
+                f"(returncode={process.returncode}, captured {len(data)} terminal bytes)"
+            ) from error
+        if read_error is None:
+            drain()
+        if read_error is not None:
+            raise read_error
+        return out, err, bytes(data)
     finally:
         loop.remove_reader(master)
 
@@ -120,35 +153,71 @@ async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty"
     environment.update(env or {})
     master, slave = pty.openpty()
     try:
-        os.set_blocking(master, False)
-        resize_terminal(slave, width)
-        modes = termios.tcgetattr(slave)
-        modes[3] = (modes[3] | termios.ICANON | termios.ISIG) & ~termios.ECHO
-        if echo:
-            modes[3] |= termios.ECHO | getattr(termios, "ECHOCTL", 0)
-        modes[6][termios.VERASE] = b"\x7f"
-        modes[6][termios.VKILL] = b"\x15"
-        modes[6][termios.VEOF] = b"\x04"
-        modes[6][termios.VINTR] = b"\x03"
-        termios.tcsetattr(slave, termios.TCSANOW, modes)
-        process = await asyncio.create_subprocess_exec(
-            sys.executable, "-c", ACQUIRE_TTY, *args,
-            stdin=slave, stdout=slave if stdout == "tty" else stdout,
-            stderr=slave if stderr == "tty" else stderr,
-            start_new_session=True, env=environment,
-        )
+        try:
+            os.set_blocking(master, False)
+            resize_terminal(slave, width)
+            modes = termios.tcgetattr(slave)
+            modes[3] = (modes[3] | termios.ICANON | termios.ISIG) & ~termios.ECHO
+            if echo:
+                modes[3] |= termios.ECHO | getattr(termios, "ECHOCTL", 0)
+            modes[6][termios.VERASE] = b"\x7f"
+            modes[6][termios.VKILL] = b"\x15"
+            modes[6][termios.VEOF] = b"\x04"
+            modes[6][termios.VINTR] = b"\x03"
+            termios.tcsetattr(slave, termios.TCSANOW, modes)
+            process = await asyncio.create_subprocess_exec(
+                sys.executable, "-c", ACQUIRE_TTY, *args,
+                stdin=slave, stdout=slave if stdout == "tty" else stdout,
+                stderr=slave if stderr == "tty" else stderr,
+                start_new_session=True, env=environment,
+            )
+        finally:
+            os.close(slave)
+        original_error = None
         try:
             yield process, master
+        except BaseException as error:
+            original_error = error
+            raise
         finally:
             if process.returncode is None:
-                process.kill()
-                await asyncio.wait_for(process.communicate(), WAIT)
+                try:
+                    try:
+                        process.kill()
+                    except ProcessLookupError:
+                        pass
+                    await communicate_terminal(process, master)
+                except Exception as cleanup_error:
+                    if original_error is None:
+                        raise
+                    if hasattr(original_error, "add_note"):
+                        original_error.add_note(f"PTY subprocess cleanup also failed: {cleanup_error!r}")
     finally:
         os.close(master)
-        os.close(slave)
 
 
 class TerminalTests(unittest.IsolatedAsyncioTestCase):
+    async def test_teardown_keeps_the_original_failure_if_reaping_reports_an_error(self):
+        finish = communicate_terminal
+
+        async def failing_cleanup(process, master):
+            await finish(process, master)
+            raise TimeoutError("simulated cleanup failure")
+
+        async def handler(socket):
+            await respond(socket, await receive(socket), {"websocket_id": 1})
+            await socket.wait_closed()
+
+        async with moonraker(handler) as url:
+            with patch(f"{__name__}.communicate_terminal", failing_cleanup):
+                with self.assertRaisesRegex(RuntimeError, "original test failure") as failure:
+                    async with terminal("--url", url, "--interactive") as (process, tty):
+                        await read_until(tty, PROMPT)
+                        raise RuntimeError("original test failure")
+        self.assertEqual(process.returncode, -signal.SIGKILL)
+        if hasattr(failure.exception, "add_note"):
+            self.assertIn("simulated cleanup failure", failure.exception.__notes__[0])
+
     async def test_tty_chrome_and_native_erase_with_stdout_redirected(self):
         seen = []
 
@@ -178,14 +247,14 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
                 next_prompt = plain(await read_until(tty, PROMPT))
                 self.assertNotIn(b"KliPipe", next_prompt)
                 os.write(tty, b"\x04")
-                out, _ = await asyncio.wait_for(process.communicate(), WAIT)
-                self.assertEqual(plain(pending(tty)), b"\n")
+                out, _, end = await communicate_terminal(process, tty)
+                self.assertEqual(plain(end), b"\n")
         self.assertEqual((process.returncode, out), (0, b"// position\n"))
         self.assertEqual(seen, [("server.websocket.id", secret), "GET_POSITION"])
 
     async def help_at_width(self, width, *args):
         async with terminal(*args, width=width, stdout="tty", env={"PYTHON_COLORS": "1"}) as (process, tty):
-            raw = await read_until_exit(process, tty)
+            _, _, raw = await communicate_terminal(process, tty)
         self.assertEqual(process.returncode, 0)
         self.assertNotIn(b"\x1b", raw)
         rendered = plain(raw)
@@ -216,8 +285,8 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
         captures = []
         for args in (("--help",), ("--mobile", "--help")):
             async with terminal(*args, width=24) as (process, tty):
-                out, _ = await asyncio.wait_for(process.communicate(), WAIT)
-                self.assertEqual(pending(tty), b"")
+                out, _, capture = await communicate_terminal(process, tty)
+                self.assertEqual(capture, b"")
             self.assertEqual(process.returncode, 0)
             captures.append(out)
         self.assertEqual(captures[0], captures[1])
@@ -246,7 +315,7 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
                             self.assertEqual(lines[0], b"KliPipe | ws://" + authority)
                             self.assertIn(b"Ctrl-D exits", startup)
                         os.write(tty, b"\x04")
-                        out, _ = await asyncio.wait_for(process.communicate(), WAIT)
+                        out, _, _ = await communicate_terminal(process, tty)
                     self.assertEqual((process.returncode, out), (0, b""))
 
     async def test_resizing_changes_next_prompt_and_preserves_partial_input(self):
@@ -273,7 +342,7 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
                 os.write(tty, b"\x7fS\n")
                 self.assertEqual(plain(await read_until(tty, PROMPT)), PROMPT)
                 os.write(tty, b"\x04")
-                out, _ = await asyncio.wait_for(process.communicate(), WAIT)
+                out, _, _ = await communicate_terminal(process, tty)
         self.assertEqual(scripts, ["GET_POSITION", "STATUS"])
         self.assertEqual((process.returncode, out), (0, b"// position\n// status\n"))
 
@@ -304,7 +373,7 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
                         self.assertTrue(rendered.endswith(MOBILE_PROMPT), rendered)
                         self.assertTrue(all(len(line) <= width for line in rendered.splitlines()), rendered)
                         os.write(tty, b"\x04")
-                        out, _ = await asyncio.wait_for(process.communicate(), WAIT)
+                        out, _, _ = await communicate_terminal(process, tty)
                     self.assertEqual((process.returncode, out), (0, b""))
 
     async def test_auth_failure_never_displays_connection_identity_or_prompt(self):
@@ -313,8 +382,7 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
 
         async with moonraker(handler) as url:
             async with terminal("--url", url, "--interactive") as (process, tty):
-                out, _ = await asyncio.wait_for(process.communicate(), WAIT)
-                diagnostic = pending(tty)
+                out, _, diagnostic = await communicate_terminal(process, tty)
         self.assertEqual((process.returncode, out), (4, b""))
         self.assertIn(b"klip: Moonraker RPC -32602: Unauthorized", plain(diagnostic))
         if terminfo_reports_color():
@@ -323,18 +391,22 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(PROMPT, plain(diagnostic))
 
     async def test_text_console_is_not_styled_even_with_stdout_on_the_tty(self):
+        # Exceed the PTY queue. Waiting for the child first stalls even on Linux.
+        long_broadcast = "// " + "x" * (64 * 1024)
+
         async def handler(socket):
             request = await receive(socket)
             await notify(socket, "// info")
             await notify(socket, "!! error from a broadcast")
+            await notify(socket, long_broadcast)
             await respond(socket, request)
 
         async with moonraker(handler) as url:
             async with terminal("--url", url, "GET_POSITION", stdout="tty") as (process, tty):
-                await asyncio.wait_for(process.wait(), WAIT)
-                capture = pending(tty)
+                _, _, capture = await communicate_terminal(process, tty)
         self.assertEqual(process.returncode, 0)
-        self.assertEqual(capture.replace(b"\r\n", b"\n"), b"// info\n!! error from a broadcast\n")
+        expected = f"// info\n!! error from a broadcast\n{long_broadcast}\n".encode()
+        self.assertEqual(capture.replace(b"\r\n", b"\n"), expected)
 
     async def test_json_events_are_plain_even_with_stdout_on_the_tty(self):
         authorized = asyncio.Event()
@@ -360,7 +432,7 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
                         os.write(tty, b"GET_POSITION\n")
                         await asyncio.wait_for(replied.wait(), WAIT)
                         os.write(tty, b"\x04")
-                        capture = await read_until_exit(process, tty)
+                        _, _, capture = await communicate_terminal(process, tty)
                     self.assertEqual(process.returncode, 0)
                     self.assertNotIn(b"\x1b", capture)
                     self.assertEqual([json.loads(line) for line in plain(capture).splitlines()], [
@@ -395,8 +467,8 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
                     os.write(tty, b"\x03")
                 else:
                     process.send_signal(signum)
-                out, err = await asyncio.wait_for(process.communicate(), WAIT)
-                diagnostic = pending(tty).replace(b"\r\n", b"\n") if err is None else err
+                out, err, capture = await communicate_terminal(process, tty)
+                diagnostic = capture.replace(b"\r\n", b"\n") if err is None else err
         return process.returncode, out, diagnostic, scripts
 
     @unittest.skipUnless(hasattr(termios, "ECHOCTL"), "TTY must support caret echo of control characters")
@@ -432,8 +504,8 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
             async with terminal("--url", url, "--interactive", "--mobile", "--json", "--timeout", ".25",
                                 stderr=asyncio.subprocess.PIPE) as (process, tty):
                 os.write(tty, b"GET_POSITION\n")
-                out, err = await asyncio.wait_for(process.communicate(), WAIT)
-                self.assertEqual(pending(tty), b"")
+                out, err, capture = await communicate_terminal(process, tty)
+                self.assertEqual(capture, b"")
         self.assertEqual((process.returncode, scripts), (6, ["GET_POSITION"]))
         event = json.loads(out)
         self.assertEqual((event["type"], event["request_id"], event["outcome"]), ("result", 2, "unknown"))
@@ -452,8 +524,8 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
                 startup = await read_until(tty, b"KliPipe")
                 line = await asyncio.wait_for(process.stdout.readline(), WAIT)
                 os.write(tty, b"\x03")
-                out, _ = await asyncio.wait_for(process.communicate(), WAIT)
-                transcript = plain(startup + pending(tty))
+                out, _, capture = await communicate_terminal(process, tty)
+                transcript = plain(startup + capture)
         self.assertEqual((process.returncode, line + out), (130, b"// live broadcast\n"))
         self.assertIn(urlsplit(url).netloc.encode(), transcript)
         self.assertNotIn(PROMPT, transcript)
@@ -471,8 +543,8 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
                 startup = await read_until(tty, b"\n")
                 line = await asyncio.wait_for(process.stdout.readline(), WAIT)
                 os.write(tty, b"\x03")
-                out, _ = await asyncio.wait_for(process.communicate(), WAIT)
-                transcript = plain(startup + pending(tty))
+                out, _, capture = await communicate_terminal(process, tty)
+                transcript = plain(startup + capture)
         self.assertEqual((process.returncode, line + out), (130, (broadcast + "\n").encode()))
         self.assertEqual(transcript, b"KliPipe live  " + urlsplit(url).netloc.encode() + b"\n")
 
@@ -497,8 +569,8 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
                     async with terminal("--url", url, "--interactive", *flags,
                                         stderr=asyncio.subprocess.PIPE) as (process, tty):
                         os.write(tty, b"STATUS\nGET_POSITION\n\x04")
-                        out, err = await asyncio.wait_for(process.communicate(), WAIT)
-                        self.assertEqual(pending(tty), b"")
+                        out, err, capture = await communicate_terminal(process, tty)
+                        self.assertEqual(capture, b"")
                     self.assertEqual(process.returncode, 5)
                     self.assertEqual(out, b"// first broadcast\n// second broadcast\n")
                     self.assertEqual(err, b"klip: Moonraker RPC 400: command failed\n")
