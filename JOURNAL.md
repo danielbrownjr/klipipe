@@ -264,3 +264,23 @@ The report is ready for the verified Projects / Klipipe folder. It includes all 
 The sanitized Markdown report was delivered to the verified Projects / Klipipe folder through the requested Techbenders account. Readback confirmed file ID `1eKAtcCFSNVEcvc3VgA457n0iihwkv8WE`, the parent folder, the 9,585-byte size, and the matching checksum. The report records both the implementation and test-only revision. The final documentation commit does not change either.
 
 The high-volume acceptance gate passed with pinned real-process and native loopback evidence. Future work should keep an independent reader in the throughput matrix and qualify another upstream pair and native platforms. The older process-exit symptom remains unassigned. Preserve the existing ZIPs and ignore edits outside this commit.
+
+## 2026-12-06T00:23:43Z — Verify the creative experiment baseline
+
+The assigned `experiment/codex` worktree was clean at accepted revision `f8c24889f33a76ba54cb1b9f77ebd09ec973d271`. The local main ref resolved to the same revision, and `pyproject.toml` declares v0.4.0. The Techbenders Drive connector resolved the supplied folder ID to Klipipe using folder metadata alone. The design pass will use the existing CLI contract, source and qualification record. Changes are scoped to the pitch and this journal.
+
+## 2026-12-06T00:24:23Z — Choose before-and-after evidence for macro authors
+
+The Sprint 3 record shows that an unknown command can coexist with a matching OK, and console broadcasts carry no source ID. Sprint 4 improved delivery without changing those semantics. Inspection of the CLI and transport found a generic, single-outstanding JSON-RPC call with a separate console callback. Moonraker's printer object query accepts a field projection and can silently omit missing fields. Klipper documents four useful modal flags and overrides under `gcode_move`.
+
+Afterimage will pair two explicitly taken read-only snapshots with an offline comparison. The operator runs the action separately through an existing tool. I chose a four-field preset over a general query language, and versioned files over a live monitor. Exact state differences can demonstrate a broken preservation assumption in a controlled trial. Concurrent changes and delayed effects remain outside that inference. The Mem lookup identified no Klipipe HQ.
+
+## 2026-12-06T00:25:13Z — Finish the Afterimage proposal
+
+The pitch specifies one preset, a deterministic offline comparison, and a software-MCU demonstration with a deliberately non-default starting value. A lost script reply stays unknown even when a later snapshot is available. The proposed adoption gate measures whether maintainers can identify and report the leaked setting using the captured evidence.
+
+Static inspection verified the requested sections and repository links. The Markdown is 8,417 bytes, SHA-256 `aeb4732ea03df23516cd1f4e880f8e5a74e4ab2143ba70b98304e2765d086d13`. Deliver that file to the verified Klipipe folder and read it back.
+
+## 2026-12-06T00:25:34Z — Verify the delivered proposal
+
+Drive readback confirmed the agent-specific filename, the supplied Klipipe parent folder, the 8,417-byte size and the SHA-256 above. The uploaded Markdown is [Klipipe Afterimage — Codex Proposal.md](https://drive.google.com/file/d/1mGeDTOLsT_Uk_CQfKAuG2gTStQi7cobA). This round ends with the proposal and journal. The software and user acceptance gates in the pitch are future work.
