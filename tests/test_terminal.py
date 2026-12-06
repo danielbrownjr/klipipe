@@ -463,12 +463,16 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
                     await read_until(tty, MOBILE_PROMPT)
                 os.write(tty, b"GET_POSITION\n")
                 await asyncio.wait_for(arrived.wait(), WAIT)
+                # VINTR may flush unread terminal output (notably on Darwin).
+                # Capture the command echo before interrupting, rather than
+                # depending on the kernel retaining it after SIGINT.
+                before_interrupt = await read_until(tty, b"GET_POSITION\n") if echo else b""
                 if signum == signal.SIGINT:
                     os.write(tty, b"\x03")
                 else:
                     process.send_signal(signum)
                 out, err, capture = await communicate_terminal(process, tty)
-                diagnostic = capture.replace(b"\r\n", b"\n") if err is None else err
+                diagnostic = (before_interrupt + capture).replace(b"\r\n", b"\n") if err is None else err
         return process.returncode, out, diagnostic, scripts
 
     @unittest.skipUnless(hasattr(termios, "ECHOCTL"), "TTY must support caret echo of control characters")
