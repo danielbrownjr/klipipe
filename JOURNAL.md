@@ -499,3 +499,22 @@ Copied the sanitized simulator captures and generated a separately identified in
 The 11 installed CLI checks passed on the preview wheel. Mock evidence includes one authenticated projection with an open stdin, five-second default and custom deadlines, sanitized errors, interruption with no replay, and offline comparisons with an audit hook that prohibits sockets despite invalid connection settings and conflicting credentials. Added narrow help examples, regular-file precheck and a more specific local input diagnostic after the preview. The positive and incomplete transcripts are checked in with the fixture provenance.
 
 The application has no new runtime dependency. The simulator runner uses an opt-in probe and shares only its existing stack and software MCU build helpers. Next run installed suites using both distributions of the exact committed revision, and rerun the Afterimage probe on the final wheel.
+
+
+## 2026-12-06T19:15:22Z — Record exact simulator and package-content evidence
+
+The installed wheel built from d7176e3f288ecbfcf72343c68958c13f4a5d314b passed the Afterimage probe in 11.937 seconds and the existing upstream suite in 16.172 seconds. Both namespace guards passed. The macro intervals began at false, false, 0.85 and 0.97. The leaked comparison reported the speed change to 0.5 and exit 10; the restored comparison reported four equal and exit 0. The command store contained just the four intentional simulator submissions. The core probe delivered 4,096 ordered events with a completed result into each of its two sinks.
+
+Package inspection verified 15 wheel RECORD entries and nine exact source modules. Fifty-two tracked sdist files matched, including eight examples. The examples ZIP was built from those exact committed fixtures and guide and passed member-by-member checks. Both installed suites are still running. Next complete their result readback before opening the draft.
+
+
+## 2026-12-06T19:15:47Z — Verify installed suites and prepare draft handoff
+
+The exact candidate's installed wheel passed 115 of 115 tests on Linux x86-64 CPython 3.11.18 in 44.480 seconds. The installed sdist passed 115 of 115 on CPython 3.14.4 in 46.735 seconds. Both passed help, version and pip check with websockets 16.1.1. The validated qualification report retains the exact artifact hashes and distinguishes the simulator evidence from pending three-person usability and hosted qualification.
+
+Verified the designated Klipipe folder and found no copies with the intended report or examples names. Next upload the two sanitized files, verify their content and folder, then push the implementation and open the draft referencing #4, #5 and #6. Keep the issues open.
+
+
+## 2026-12-06T19:16:48Z — Verify delivery before opening the draft
+
+Google Drive readback resolved the report and examples ZIP in the requested Klipipe folder under the authorized Techbenders account. The report was 5,757 bytes with SHA-256 2b208a5655158f09d448d1325e71f8a6c5a59d19f02f71e02e30014b1b5eebfe, and the examples ZIP was 4,407 bytes with SHA-256 4bb625d644ab0c7e766039aa2849ddfd31471d1d250c183e6bcf2ff82414ca10. Both match the local bytes. Record the report and journal in a documentation-only commit before the new branch push. The tested code, fixtures and runner stay at d7176e3. Only draft review preparation remains in scope.
