@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.1.1 (unreleased)
+## v0.2.0 beta (unreleased)
+
+- Capture four Klipper G-code mode and override fields with the read-only Afterimage `modes` preset.
+- Compare portable snapshots offline with distinct equal, changed, and incomplete outcomes.
+- Include a simulator reproduction and exercise for diagnosing macro state leaks.
+
+## v0.1.1 beta
 
 - Show a compact KliPipe connection header and prompt on terminal stderr, with a single startup line and a three-column prompt in panes of 40 columns or fewer.
 - Honor `NO_COLOR` and terminal capabilities for session and diagnostic styling. Help, JSON Lines and console output stay free of Klipipe color codes.

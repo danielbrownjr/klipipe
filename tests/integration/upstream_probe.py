@@ -85,7 +85,7 @@ async def start_process(arguments, log, env=None):
         )
 
 
-def prepare_stack(name, trusted):
+def prepare_stack(name, trusted, extra_printer_config):
     data = ROOT / name
     for directory in ("comms", "config", "logs"):
         (data / directory).mkdir(parents=True)
@@ -105,7 +105,7 @@ gcode:
     {{% for index in range({BURST_COUNT}) %}}
     RESPOND MSG="klipipe-burst-{{ '%04d'|format(index) }}"
     {{% endfor %}}
-""", encoding="utf-8")
+""" + extra_printer_config, encoding="utf-8")
     auth = "trusted_clients:\n    127.0.0.1\n" if trusted else ""
     (data / "config/moonraker.conf").write_text(f"""\
 [server]
@@ -130,8 +130,8 @@ file_system_observer: none
 
 
 @asynccontextmanager
-async def stack(name, *, trusted=True):
-    data = prepare_stack(name, trusted)
+async def stack(name, *, trusted=True, extra_printer_config=""):
+    data = prepare_stack(name, trusted, extra_printer_config)
     logs = data / "logs"
     comms = data / "comms"
     processes = []
@@ -378,12 +378,16 @@ async def main(baseline):
     print("PASS: pinned Moonraker and Klipper private software MCU suite")
 
 
-if __name__ == "__main__":
-    require_isolation(sys.argv[2:])
+def build_mcu():
     with (ROOT / "mcu-build.log").open("wb") as output:
         source = ROOT / "klipper"
         (source / ".config").write_bytes((source / "test/configs/linuxprocess.config").read_bytes())
         for args in (("make", "olddefconfig"), ("make", "-j4")):
             subprocess.run(args, cwd=source, stdout=output, stderr=subprocess.STDOUT, check=True)
     print("Built Klipper CONFIG_MACH_LINUX native software MCU")
+
+
+if __name__ == "__main__":
+    require_isolation(sys.argv[2:])
+    build_mcu()
     asyncio.run(main(sys.argv[1] == "1"))

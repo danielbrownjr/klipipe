@@ -37,7 +37,7 @@ class DirectConnection(connect):
 
 class Moonraker:
     def __init__(self, url: str, headers: dict[str, str], connect_timeout: float,
-                 on_console: Callable[[str], None]):
+                 on_console: Callable[[str], None] | None):
         # The transport can log handshake headers at DEBUG level.
         logger = logging.Logger("klipipe.transport")
         logger.addHandler(logging.NullHandler())
@@ -83,7 +83,7 @@ class Moonraker:
                             self.show_console = False
                         reply.set_result(message)
                         continue
-                if self.show_console:
+                if self.show_console and self.on_console is not None:
                     line = console_text(message)
                     if line is not None:
                         self.on_console(line)

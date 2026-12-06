@@ -2,16 +2,25 @@
 set -euo pipefail
 
 if [[ "${1:-}" == "--help" ]]; then
-    printf '%s\n' 'Usage: tests/integration/run-upstream.sh [--baseline] [GIT_REVISION]' \
+    printf '%s\n' 'Usage: tests/integration/run-upstream.sh [--baseline | --afterimage] [GIT_REVISION]' \
         'Runs pinned upstream processes with a private software MCU on Linux x86-64.' \
-        '--baseline accepts the missing JSON dispatch field from Sprint 2.'
+        '--baseline accepts the missing JSON dispatch field from Sprint 2.' \
+        '--afterimage checks leaked and restored macro state with portable snapshots.'
     exit 0
 fi
-baseline=0
-if [[ "${1:-}" == "--baseline" ]]; then
-    baseline=1
-    shift
-fi
+probe=upstream_probe.py
+probe_args=(0)
+case "${1:-}" in
+    --baseline)
+        probe_args=(1)
+        shift
+        ;;
+    --afterimage)
+        probe=afterimage_probe.py
+        probe_args=()
+        shift
+        ;;
+esac
 if (( $# > 1 )); then
     printf '%s\n' 'Expected at most one Git revision' >&2
     exit 2
@@ -20,8 +29,30 @@ if [[ $(uname -s) != Linux || $(uname -m) != x86_64 || $(id -u) == 0 ]]; then
     printf '%s\n' 'A non-root Linux x86-64 environment is required' >&2
     exit 2
 fi
-for tool in bwrap gcc git ip make uv; do
+for tool in bwrap git ip make uv; do
     command -v "$tool" >/dev/null || { printf 'Required: %s\n' "$tool" >&2; exit 2; }
+done
+
+# Follow only the system tool aliases used by the pinned Klipper build.
+# Recreate an alternatives hop in the sandbox without mounting host /etc/alternatives.
+toolchain_links=()
+for tool in gcc python3; do
+    path="/usr/bin/$tool"
+    if ! target=$(readlink -e -- "$path") || [[ "$target" != /usr/* || ! -x "$target" ]]; then
+        printf 'Required: %s resolving to an executable under /usr\n' "$path" >&2
+        exit 2
+    fi
+    while [[ -L "$path" ]]; do
+        if [[ "$path" == /etc/alternatives/* ]]; then
+            toolchain_links+=(--symlink "$target" "$path")
+            break
+        fi
+        link=$(readlink -- "$path")
+        if [[ "$link" != /* ]]; then
+            link="${path%/*}/$link"
+        fi
+        path=$(realpath -ms -- "$link")
+    done
 done
 
 suite=$(cd "$(dirname "$0")" && pwd)
@@ -35,13 +66,15 @@ for namespace in net pid mnt user; do
     host_namespaces+=("$(readlink "/proc/self/ns/$namespace")")
 done
 bwrap --unshare-all --ro-bind /usr /usr --symlink usr/bin /bin \
-    --symlink usr/lib /lib --symlink usr/lib64 /lib64 --proc /proc --dev /dev \
-    -- /bin/true
+    --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
+    --dir /etc --ro-bind-try /etc/ld.so.cache /etc/ld.so.cache "${toolchain_links[@]}" \
+    --proc /proc --dev /dev \
+    -- /bin/bash -c '/usr/bin/gcc -dumpfullversion >/dev/null && /usr/bin/python3 --version >/dev/null'
 
 bench=$(mktemp -d /tmp/klipipe-integration.XXXXXX)
 printf 'Workspace: %s\nKlipipe: %s\nKlipper: %s\nMoonraker: %s\n' \
     "$bench" "$revision" "$klipper" "$moonraker"
-printf 'Toolchain: %s, %s, GCC %s\n' "$(bwrap --version)" "$(uv --version)" "$(gcc -dumpfullversion)"
+printf 'Toolchain: %s, %s, GCC %s\n' "$(bwrap --version)" "$(uv --version)" "$(/usr/bin/gcc -dumpfullversion)"
 export UV_CACHE_DIR="$bench/cache" UV_PYTHON_INSTALL_DIR="$bench/python"
 
 checkout() {
@@ -57,6 +90,9 @@ checkout "$bench/moonraker" "${KLIPIPE_MOONRAKER_SOURCE:-https://github.com/Arks
 mkdir "$bench/cli-src" "$bench/home"
 git -C "$project" archive "$revision" | tar -x -C "$bench/cli-src"
 cp "$suite/upstream_probe.py" "$bench/"
+if [[ "$probe" == afterimage_probe.py ]]; then
+    cp "$suite/$probe" "$bench/"
+fi
 uv python install 3.12.16 --no-bin
 python=$(uv python find --managed-python 3.12.16)
 "$python" --version
@@ -75,7 +111,8 @@ bwrap --unshare-all --new-session --die-with-parent --clearenv \
     --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
     --dir /etc --ro-bind /etc/passwd /etc/passwd --ro-bind /etc/group /etc/group \
     --ro-bind /etc/os-release /etc/os-release --ro-bind-try /etc/ld.so.cache /etc/ld.so.cache \
+    "${toolchain_links[@]}" \
     --proc /proc --dev /dev --tmpfs /tmp --dir /run --dir /sys \
     --bind "$bench" "$bench" --chdir "$bench" \
     --setenv PATH /usr/bin:/bin --setenv LANG C.UTF-8 --setenv HOME "$bench/home" \
-    -- "$bench/moonraker-env/bin/python" -u "$bench/upstream_probe.py" "$baseline" "${host_namespaces[@]}"
+    -- "$bench/moonraker-env/bin/python" -u "$bench/$probe" "${probe_args[@]}" "${host_namespaces[@]}"

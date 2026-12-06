@@ -14,7 +14,9 @@ The launcher installs the requested Git revision into a disposable workspace usi
 
 ## Prepare the workspace
 
-Use Git, rootless Bubblewrap, iproute2, GCC, make, libffi development headers, and uv with Python 3.12. The qualification used CPython 3.12.16, Tornado 6.5.8, and websockets 16.0. The interpreter must be available within the sandbox. These commands provision uv's managed Python inside the disposable workspace.
+Use a merged-`/usr` Linux installation with Git, rootless Bubblewrap, iproute2, GCC, make, libffi development headers, and uv. Klipper's build uses the system `/usr/bin/gcc` and `/usr/bin/python3`. Both must resolve to executables under `/usr`. The committed launcher checks both commands within Bubblewrap before it prepares the bench. If either command resolves through `/etc/alternatives`, the launcher creates only the needed alias in the private filesystem and points it at the resolved executable in read-only `/usr`. Host alternatives configuration remains outside the sandbox.
+
+The applications use uv's separate managed CPython 3.12.16 from inside the disposable workspace. The qualification used Tornado 6.5.8 and websockets 16.0. These commands provision the managed interpreter.
 
 ```bash
 bench=$(mktemp -d /tmp/klipipe-simulation.XXXXXX)
@@ -75,7 +77,7 @@ EOF_CONFIG
 
 ## Start the isolated processes
 
-The example is for a merged-`/usr` Linux layout. Only scratch is mounted writable. The sandbox gets its own network, PID space, temporary directory, and device filesystem.
+This manual example assumes the system GCC and Python3 links resolve within `/usr` directly. Use the committed launcher for a system that resolves them through `/etc/alternatives`. Only scratch is mounted writable. The sandbox gets its own network, PID space, temporary directory, and device filesystem.
 
 ```bash
 bwrap --unshare-all --new-session --die-with-parent --clearenv \

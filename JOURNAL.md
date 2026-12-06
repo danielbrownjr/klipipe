@@ -471,3 +471,126 @@ The failed hosted run belongs to the earlier head. The corrected head still need
 The exact archive passed all 26 focused terminal and identity tests in 6.697 seconds. The qualification report now records the failed macOS run, source-backed teardown mechanism, Linux reproduction and recheck, and macos_only dispatch procedure for the corrected head. Drive readback matched 17,195 bytes and SHA-256 82a4123cc32c17beef2893437c4014451a24a9706563b2afbf2ed3fdc2f6723d in the existing Klipipe folder. [Verified qualification report](https://drive.google.com/file/d/12iTX2JmpFeElcyav6b6aB3OhAdL7wpds/view)
 
 Commit the qualification record, fast-forward only the existing draft branch, and verify its exact head. The native macOS run is prepared for owner coordination and has not been dispatched.
+
+
+## 2026-12-06T19:06:38Z — Open the Afterimage development sprint
+
+The public remote main and peeled v0.1.1 tag point to ccbdb241fc9be5050c67df459300bf5397867928. The reserved feature/afterimage worktree was clean at ee59e09 and fast-forwarded to the verified release tag. The original proposal refs remain separate. The main worktree has a pre-existing ignore edit and two untracked ZIPs. All four canonical Sara and workflow references resolved.
+
+The sprint covers issues #4, #5 and #6. Next read their full text and the accepted proposal, inspect the installed CLI boundary, and verify the upstream status-query shape before selecting the snapshot contract.
+
+
+## 2026-12-06T19:09:28Z — Define the offline and live contracts
+
+Read the complete bodies and comments of #4, #5 and #6 and the accepted Afterimage pitch. Current Moonraker documentation and the pinned upstream source confirm printer.objects.query supports explicit field lists and returns status by object. Missing objects or attributes can be omitted successfully. Klipper's gcode_move exposes the two mode booleans and the M220/M221 factors. Moonraker eventtime is monotonic, so use the local UTC clock for portable capture time.
+
+Use schema_version 1, preset modes, captured_at in UTC, and exactly four named fields with explicit availability. Invalid live leaf values become unavailable, while malformed response structures fail the capture. Comparison validates two bounded regular files before writing any output and reports exact decimal comparisons in stable order, with incomplete taking precedence while showing known changes. It runs before credential and endpoint setup. The live mode reuses the WebSocket with console handling disabled, sends one status query under a five-second default deadline, and never enters the script executor. Retain existing transport authorization, cancellation and output behavior. Next implement and test each boundary and prepare the isolated macro reproducer.
+
+
+## 2026-12-06T19:12:05Z — Verify the first installed Afterimage workflow
+
+The offline module passed 12 focused tests on CPython 3.11.18 and 3.14.4, including exact numeric comparison and immediate rejection of an unconnected FIFO. The installed preview wheel passed the isolated Afterimage run. Both runs began with relative coordinate and extrusion modes and non-default factors 0.85 and 0.97. The leaking macro changed speed to 0.5 and compared at exit 10. The corrected macro restored all four values and compared at exit 0. Independent Moonraker status matched each capture. The command store contained only two deliberate seed scripts and the two demo macros. Both comparisons ran after the stack stopped. The existing upstream regression suite also passed on the preview wheel.
+
+Copied the sanitized simulator captures and generated a separately identified incomplete exercise pair. Prepared the three-participant usability exercise with a five-minute target. No participants ran it in this sprint. Next check installed CLI regressions and build and qualify the exact candidate.
+
+
+## 2026-12-06T19:13:00Z — Freeze the Afterimage implementation for qualification
+
+The 11 installed CLI checks passed on the preview wheel. Mock evidence includes one authenticated projection with an open stdin, five-second default and custom deadlines, sanitized errors, interruption with no replay, and offline comparisons with an audit hook that prohibits sockets despite invalid connection settings and conflicting credentials. Added narrow help examples, regular-file precheck and a more specific local input diagnostic after the preview. The positive and incomplete transcripts are checked in with the fixture provenance.
+
+The application has no new runtime dependency. The simulator runner uses an opt-in probe and shares only its existing stack and software MCU build helpers. Next run installed suites using both distributions of the exact committed revision, and rerun the Afterimage probe on the final wheel.
+
+
+## 2026-12-06T19:15:22Z — Record exact simulator and package-content evidence
+
+The installed wheel built from d7176e3f288ecbfcf72343c68958c13f4a5d314b passed the Afterimage probe in 11.937 seconds and the existing upstream suite in 16.172 seconds. Both namespace guards passed. The macro intervals began at false, false, 0.85 and 0.97. The leaked comparison reported the speed change to 0.5 and exit 10; the restored comparison reported four equal and exit 0. The command store contained just the four intentional simulator submissions. The core probe delivered 4,096 ordered events with a completed result into each of its two sinks.
+
+Package inspection verified 15 wheel RECORD entries and nine exact source modules. Fifty-two tracked sdist files matched, including eight examples. The examples ZIP was built from those exact committed fixtures and guide and passed member-by-member checks. Both installed suites are still running. Next complete their result readback before opening the draft.
+
+
+## 2026-12-06T19:15:47Z — Verify installed suites and prepare draft handoff
+
+The exact candidate's installed wheel passed 115 of 115 tests on Linux x86-64 CPython 3.11.18 in 44.480 seconds. The installed sdist passed 115 of 115 on CPython 3.14.4 in 46.735 seconds. Both passed help, version and pip check with websockets 16.1.1. The validated qualification report retains the exact artifact hashes and distinguishes the simulator evidence from pending three-person usability and hosted qualification.
+
+Verified the designated Klipipe folder and found no copies with the intended report or examples names. Next upload the two sanitized files, verify their content and folder, then push the implementation and open the draft referencing #4, #5 and #6. Keep the issues open.
+
+
+## 2026-12-06T19:16:48Z — Verify delivery before opening the draft
+
+Google Drive readback resolved the report and examples ZIP in the requested Klipipe folder under the authorized Techbenders account. The report was 5,757 bytes with SHA-256 2b208a5655158f09d448d1325e71f8a6c5a59d19f02f71e02e30014b1b5eebfe, and the examples ZIP was 4,407 bytes with SHA-256 4bb625d644ab0c7e766039aa2849ddfd31471d1d250c183e6bcf2ff82414ca10. Both match the local bytes. Record the report and journal in a documentation-only commit before the new branch push. The tested code, fixtures and runner stay at d7176e3. Only draft review preparation remains in scope.
+
+
+## 2026-12-06T19:17:20Z — Verify the draft and close local qualification
+
+GitHub readback confirmed draft PR #16 open against main with the intended title, body and issue references. Issues #4, #5 and #6 remain open. The remote implementation branch and the PR agree, and the hosted Actions run count is unchanged. This final journal update records the handoff without changing the qualified implementation, fixtures or test code. Independent review, the consolidated hosted run and human usability acceptance remain for the next authorized phase.
+
+
+## 2026-12-06T19:45:01Z — Open Afterimage independent-review remediation
+
+The clean feature/afterimage worktree, public remote branch and open draft PR #16 share b3e5524f3dcfc670c90c0264d679e4b172a9b477. The supplied disposition is approve with nonblocking recommendations. All four current canonical Sara and workflow references resolved.
+
+Dan selected AI-01 option B: preserve exact comparison and add a rounding annotation. AI-02 through AI-04 cover simulator provenance, rejected snapshot diagnostics and the alternatives-dependent toolchain. AI-05 is accepted without changing exit 2. Next inspect the retained evidence, design numerical boundary cases, and reproduce the toolchain concern without changing host configuration.
+
+
+## 2026-12-06T19:47:06Z — Choose the display-only rounding threshold
+
+The hexadecimal binary64 encodings confirm one representable step between `0.55` and `0.5500000000000002`, zero steps between the distinct decimal values `1` and `1.0000000000000001`, and two steps between `0.9999999999999999` and `1.0000000000000002`. Python documents `struct.pack` in standard mode as using IEEE 754 binary64 for the `d` format.
+
+Annotate an exact change in either factor if the rounded binary64 values are same-sign normal numbers no more than two representable steps apart. Encoded step counts work across exponent boundaries where the spacing changes. Two steps give limited room for representation and nearby arithmetic rounding. A relative/absolute tolerance would hide or conflate observed differences, and using one value's ULP as a fixed unit would make the boundary asymmetric. Exclude zero and subnormals because proximity there is weak evidence of a small relative disturbance. Counts, availability precedence, exit status, and the original numeric displays stay exact. Next implement the post-comparison hint and verify the inclusion and exclusion boundaries.
+
+
+## 2026-12-06T19:48:21Z — Verify numerical boundaries and retained simulator provenance
+
+The sixteen snapshot tests passed on native Linux. Coverage includes exact decimals in the same binary64 slot, two and three steps across powers of two in both directions and signs, zero, subnormals, material changes, and an annotated change alongside unavailable evidence. The first run exposed a display-length assertion that omitted the new fixed annotation line. The existing numeric abbreviation remains in place and the test now checks the bounded combined output. A worked fixture preserves both independent-review values and exit 10.
+
+Recovered the previous fresh wheel install's direct URL metadata, scratch launch script, both probe logs and SHA manifests. The wheel SHA-256 is `3b5394b307df9fd6b101140c9cf9548a1da12fa539db3cb53124df4249522bf1`. All nine wheel and installed modules match `d7176e3`, and the scratch launcher mounted the wheel-installed environment read-only. The committed source-archive runner did not drive those historical runs. The amended report will state the recovered procedure and separate it from the new source-runner qualification.
+
+The new rejection tests reproduced the old generic message and distinct authorization exit before the CLI change. The prospective implementation redacts the full message before clipping, encodes an ASCII excerpt to preserve line/terminal boundaries, and bounds the rendered RPC code. Next verify the focused CLI suite and the minimal toolchain change, then build the exact source revision in disposable directories.
+
+
+## 2026-12-06T19:49:16Z — Verify the installed preview before building the exact candidate
+
+The installed preview wheel passed all 30 focused snapshot and CLI tests on CPython 3.11.18 in 9.590 seconds. The error cases observed one read-only query, empty stdout and the expected authorization or query exit. A secret crossing the diagnostic clip boundary was masked. The excerpt rendered newlines, escape sequences, bidi controls and C1 controls visibly, and an oversized RPC code stayed bounded. The initial cache-only dependency install failed because uv did not have websockets 16.1.1. A pinned fetch into a disposable cache populated the exact version and the preview passed. Verified the two existing Drive files by folder, names and checksums before preparing their updated content. Next qualify the committed candidate and both simulator probes.
+
+
+## 2026-12-06T19:49:58Z — Verify alternatives portability before exact qualification
+
+On this host the system GCC and Python3 aliases resolve directly. The synthetic Ubuntu-shaped Bubblewrap overlay reproduced exit 127 for both aliases under the previous mount view. The implemented resolver created exactly the two required symlinks to already read-only executables under `/usr`, including a chained GCC alternate, and left a neighboring host configuration file unexposed. In the corrected view GCC built a trivial program and Python3 imported the standard library. Nested user namespaces were unavailable inside the overlay, so the reproduction and correction used sibling isolated views. Shell syntax and diff checks passed. Record the product, exercise, tests, and runner together as the candidate, then verify both pinned upstream probes and both distributions from its Git archive.
+
+
+## 2026-12-06T19:50:58Z — Build and inspect the exact distributions
+
+Candidate `1fae8ab9044f2314364184a87112ff0fe78dc200` packages successfully. The wheel's 15 RECORD entries validate, and nine runtime modules match a separately extracted Git archive byte for byte. The source distribution matches 56 tracked files, including all 11 examples, with eight generated metadata files. The first inspection counted generated egg metadata in the mutable build directory as source files. Comparing against a pristine export corrected the count. The example ZIP independently matches the 11 fixtures and exercise from the same revision. SHA256SUMS verified both distributions. The installed-wheel dependency check and version passed. Both complete installed suites are in progress.
+
+The exact runner's system Python3 and GCC preflight passed, but the first direct attempt stopped during the local Klipper fetch with a per-user /tmp quota error before starting any upstream process. The same quota affected the first shell heredoc for this entry. This body was added with a Bash heredoc. Next use fresh disk-backed scratch while preserving the same private /tmp view and all existing isolation checks.
+
+
+## 2026-12-06T19:52:28Z — Verify both installed suites and the source-runner Afterimage demo
+
+The exact candidate passed 122 of 122 tests in each clean environment. The Linux x86-64 wheel test ran on CPython 3.11.18 in 55.539 seconds and the sdist test ran on 3.14.4 in 61.448 seconds. Both passed dependency checks, installed help and version, and all four example comparisons with the recorded stdout, matching exits and empty stderr. All nine installed modules in both environments byte-match the exact Git archive.
+
+A disposable disk-backed scratch path let the unchanged runner complete the pinned Afterimage probe. It verified network, PID, mount and user isolation before software startup. The leak reproduced exit 10, the corrected macro exited 0, and the store showed only the four deliberate command submissions. This run installed the exact source revision using the committed procedure. The separate core regression probe is underway. Next verify core output counts and record the complete review disposition before handoff.
+
+
+## 2026-12-06T19:53:00Z — Complete pinned simulation and prepare delivery
+
+Both completed pinned-stack runs recorded launcher exit 0 and passed private namespace and software-MCU checks. Source-installed Afterimage passed in 26.170 seconds including preparation. The core run passed in 35.146 seconds including preparation. It delivered all 4,096 ordered console events to the CLI and an independent passive observer for each sink and recorded a completed result. Pipe and file took 0.504 and 0.482 seconds. The enclosing invocation separately reported exit 1 during bookkeeping, so the report distinguishes the launcher, probe, and verification wrapper results. Both installed upstream dependency freezes match the pin manifests and all nine source-installed modules match the exact candidate.
+
+The report now distinguishes the historical, checksum-verified scratch wheel runs, the current committed runner's source installation, and the current wheel/sdist tests. The local acceptance evidence is complete. Next replace the two verified Drive file contents, update the existing draft with the evidence and pending gates, and verify the published branch, review references and unchanged hosted run count.
+
+
+## 2026-12-06T19:53:15Z — Clarify the launcher and tool session exit records
+
+The enclosing tool session surfaced exit 1. The retained records establish separate exit-0 markers and terminal PASS output for both simulator launchers. The earlier journal entry attributed the enclosing exit to bookkeeping, but the collector did not localize that exit. The report records the two observations without claiming its cause.
+
+
+## 2026-12-06T19:53:55Z — Verify Drive replacements and prepare the branch update
+
+The existing qualification report and examples ZIP were updated in the authorized Techbenders Klipipe folder. Drive readback returned the intended parent folder, size and SHA-256 for both files. The report is 9,653 bytes, `e81b541ba1c687f71d4ce4a52b92f0c6fea369e73f5a72b998659b9be00d12d8`. The examples ZIP is 5,695 bytes, `c3ee938ec6a22e244e1d5e4bb1677fd5f208528b7fd29d58187d8510dfdcdc9e`.
+
+Before push, remote main is still `ccbdb241`, the remote implementation branch is still at the reviewed `b3e5524`, and both published proposal branches agree with the opening inventory. The product commit uses an explicit message, and the scoped publications were screened for unwanted trailers and promotional text. The documentation follow-up changes the report and journal only. Next push the branch and verify the draft, issues, repository visibility and hosted-run inventory.
+
+
+## 2026-12-06T19:54:39Z — Verify draft handoff and close the remediation phase
+
+GitHub returned the intended body of draft PR #16 byte for byte. At readback the draft and remote feature branch agreed at `df9fc14a9319d44d2e508e82b089006bf5260a81`, the commits carried only their explicit messages, and issues #4, #5 and #6 were open. Repository visibility remained public, main and both historical proposal references stayed unchanged, and the GitHub Actions run inventory still contained six runs. The exact qualified product revision is `1fae8ab9044f2314364184a87112ff0fe78dc200`. This journal-only receipt records the verification. Hosted qualification, human usability acceptance, and promotion remain with the owners.

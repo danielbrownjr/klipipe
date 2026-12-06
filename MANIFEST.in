@@ -3,3 +3,5 @@ recursive-include docs *.md
 prune docs/history
 recursive-include tests *.py
 recursive-include tests/integration *.sh *.txt
+
+recursive-include docs/examples/afterimage *.json *.txt

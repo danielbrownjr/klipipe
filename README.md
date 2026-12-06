@@ -1,6 +1,6 @@
 # Klipipe
 
-`klip` is a Unix CLI for the Klipper G-code console through Moonraker. It supports shell pipelines, scripts, an interactive console, and live console monitoring.
+`klip` is a Unix CLI for the Klipper G-code console through Moonraker. It supports shell pipelines, scripts, an interactive console, and live console monitoring. The provisional v0.2.0 adds Afterimage for read-only state capture and offline comparison.
 
 ## Install
 
@@ -24,7 +24,7 @@ klip --version
 klip --help
 ```
 
-To install the published v0.1.0 beta from a downloaded artifact, replace `.` in either installer command with `./klipipe-0.1.0-py3-none-any.whl`. With pip you can also install `./klipipe-0.1.0.tar.gz`. See the [v0.1.0 beta notes](docs/releases/v0.1.0.md) for the published release's scope and qualification limits.
+To install the published v0.1.1 beta, download its wheel or source distribution and pass the file to the installer in place of `.`. The workflow below uses the provisional v0.2.0 checkout. [Published v0.1.1 beta](https://github.com/danielbrownjr/klipipe/releases/tag/v0.1.1)
 
 ## Use
 
@@ -47,6 +47,31 @@ In one-shot mode, pass one quoted UTF-8 argument containing the entire script. U
 Interactive mode validates and submits one non-blank UTF-8 line at a time. An invalid line stops the session and leaves later lines unsent. Earlier lines can already have run. A terminal session continues after an ordinary command error and retains exit status 5 if it then ends normally. Redirected interactive input stops on the first error. At an empty prompt, Ctrl-D exits. Ctrl-C closes the local connection in either persistent mode.
 
 `--connect-timeout` bounds the upgrade and defaults to five seconds. The initial authorization probe in follow and interactive modes has its own five-second deadline. G-code requests wait for a result by default, including long-running commands. Use `--timeout SECONDS` to bound a script's RPC, including its send. A timeout, lost reply, or interrupt can leave G-code running on the server. The client sends each request at most once.
+
+### Afterimage
+
+Take a snapshot before and after a macro when you need to see which settings it left behind. Use a controlled development target and exercise the macro through your usual console between captures.
+
+```bash
+klip --snapshot modes > before.json
+# Exercise the macro through your normal console before taking the second snapshot.
+klip --snapshot modes > after.json
+klip --compare before.json after.json
+```
+
+The `modes` preset reads `absolute_coordinates`, `absolute_extrude`, `speed_factor`, and `extrude_factor` from Klipper's `gcode_move` object. The first two are booleans. The factors are ratios, where 0.85 means 85%. Capture sends one read-only query and honors the same authentication and connection settings as the console. The query has a five-second default deadline that `--timeout` can override. A successful capture can contain unavailable fields when Klipper omits a setting or returns an invalid value. The JSON contains only the preset, schema version, local UTC capture time, and those four fields with their availability.
+
+Comparison reads two local JSON files and reports known changes and unavailable fields in fixed order. Comparison is exact. Very small factor changes may carry a rounding annotation and still count as changed. Offline comparison requires only the two files. These two modes have their own output formats and cannot be combined with `--json` or a G-code argument.
+
+| Compare exit | Meaning |
+| ---: | --- |
+| 0 | All four fields were available and equal |
+| 10 | All four fields were available and at least one changed |
+| 11 | At least one value was unavailable. The report still shows known changes |
+| 2 | Invalid arguments, malformed snapshots, or unsupported schemas |
+| 1 | Local file or output error |
+
+The files record two observations. Other clients, delayed work, and restarts can affect the difference, and a temporary change can disappear before the second capture. [Worked simulator examples and usability exercise](docs/AFTERIMAGE.md)
 
 ### Terminal experience
 

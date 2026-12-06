@@ -12,10 +12,13 @@ from importlib.metadata import version
 from .client import Moonraker
 from .config import auth_headers, endpoint, is_cleartext_remote, positive_timeout
 from .errors import ClientError, RpcError
+from .snapshot import FIELDS, PRESET, capture_modes, compare, read_snapshot
 from .streams import DIAGNOSTIC_DRAIN_TIMEOUT, INTERRUPT_DRAIN_TIMEOUT, StreamWriter
 from .terminal import columns, compact_authority, connection_label, mobile_layout, styled, supports_color
 
 PROBE_TIMEOUT = 5.0
+SNAPSHOT_TIMEOUT = 5.0
+SNAPSHOT_RPC_MESSAGE_CHARS = 256
 FALLBACK_MESSAGE_CHARS = 1024
 
 
@@ -215,7 +218,9 @@ def parser(argv: list[str]) -> argparse.ArgumentParser:
         '  klip "GET_POSITION"\n'
         '  klip < script.gcode\n'
         '  klip --interactive\n'
-        '  klip --json --follow'
+        '  klip --json --follow\n'
+        '  klip --snapshot modes > before.json\n'
+        '  klip --compare before.json after.json'
     )
     keys = (
         'Try: klip --interactive\n\n'
@@ -248,9 +253,13 @@ def parser(argv: list[str]) -> argparse.ArgumentParser:
                        help=help_text("send one command per input line", "send input lines"))
     modes.add_argument("--follow", action="store_true",
                        help=help_text("stream live console broadcasts", "watch broadcasts"))
+    modes.add_argument("--snapshot", choices=(PRESET,), metavar="PRESET",
+                       help=help_text("capture read-only state (preset: modes)", "capture modes"))
+    modes.add_argument("--compare", nargs=2, metavar=("BEFORE", "AFTER"),
+                       help=help_text("compare two snapshots offline", "compare snapshots"))
     duration = help_text("SECONDS", "SEC")
     session_options.add_argument("--timeout", type=positive_timeout, metavar=duration,
-                                 help=help_text("G-code RPC deadline (default: none)", "deadline (none)"))
+                                 help=help_text("RPC deadline (snapshot: 5 seconds, G-code: none)", "RPC deadline"))
 
     connection = command.add_argument_group("Connection")
     connection.add_argument("--host", help=help_text("Moonraker hostname or IP (default: 127.0.0.1)",
@@ -305,9 +314,40 @@ async def execute(client: Moonraker, output: Output, request_id: int, script: st
     return await output.finish(request_id, "completed", 0)
 
 
+async def capture_snapshot(client: Moonraker, output: Output, timeout: float) -> int:
+    try:
+        result = await client.call(
+            1, "printer.objects.query", {"objects": {"gcode_move": list(FIELDS)}}, timeout,
+        )
+    except RpcError as exc:
+        if exc.unauthorized:
+            raise ClientError("snapshot authorization rejected", exit_code=4) from None
+        # A secret that straddles the excerpt limit must be masked in full.
+        detail = output.redact(str(exc))
+        if len(detail) > SNAPSHOT_RPC_MESSAGE_CHARS:
+            detail = detail[:SNAPSHOT_RPC_MESSAGE_CHARS] + "..."
+        # JSON's ASCII representation keeps peer text on one diagnostic line.
+        excerpt = json.dumps(detail, ensure_ascii=True)
+        code = output.redact(str(exc.code)) if -(2**31) <= exc.code < 2**31 else "out-of-range"
+        raise ClientError(f"Moonraker snapshot RPC {code}: {excerpt}") from None
+
+    status = result.get("status") if isinstance(result, dict) else None
+    if not isinstance(status, dict):
+        raise ClientError("invalid snapshot query response")
+    values = status.get("gcode_move", {})
+    if not isinstance(values, dict):
+        raise ClientError("invalid gcode_move status in snapshot query response")
+    output.write(json.dumps(capture_modes(values), allow_nan=False))
+    return 0
+
+
 async def session(args, url: str, headers: dict[str, str], output: Output, script: str) -> int:
     ids = itertools.count(1)
-    async with Moonraker(url, headers, args.connect_timeout, output.console) as client:
+    on_console = None if args.snapshot else output.console
+    async with Moonraker(url, headers, args.connect_timeout, on_console) as client:
+        if args.snapshot:
+            timeout = args.timeout if args.timeout is not None else SNAPSHOT_TIMEOUT
+            return await capture_snapshot(client, output, timeout)
         if not (args.follow or args.interactive):
             return await execute(client, output, next(ids), script, args.timeout, one_shot=True)
 
@@ -401,24 +441,56 @@ async def run(args, url: str, headers: dict[str, str], secret: str, script: str,
             loop.remove_signal_handler(signum)
 
 
+def compare_files(paths: list[str]) -> int:
+    snapshots = []
+    for side, path in zip(("before", "after"), paths):
+        try:
+            snapshots.append(read_snapshot(path))
+        except ValueError as exc:
+            if sys.stderr is not None:
+                print(f"klip: {side} snapshot: {exc}", file=sys.stderr, flush=True)
+            return 2
+        except OSError as exc:
+            detail = exc.strerror or "local file error"
+            raise InputError(f"could not read {side} snapshot ({detail})") from None
+
+    report, code = compare(*snapshots)
+    # The small, ASCII report does not need a network client or an event loop.
+    data = report.encode("ascii")
+    if sys.stdout is None or os.write(sys.stdout.fileno(), data) != len(data):
+        raise InputError("could not write the complete comparison")
+    return code
+
+
 def main() -> int:
     argv = sys.argv[1:]
     command = parser(argv)
     args = command.parse_args(argv)
     if args.gcode and (args.follow or args.interactive):
         command.error("G-code arguments cannot be combined with --follow or --interactive")
+    if args.snapshot or args.compare:
+        if args.gcode:
+            command.error("G-code arguments cannot be combined with --snapshot or --compare")
+        if args.json:
+            command.error("--json cannot be combined with --snapshot or --compare")
     if len(args.gcode) > 1:
         command.error("quote one complete G-code script or supply it on stdin")
     try:
-        url = endpoint(args.host, args.port, args.url)
-        headers, secret = auth_headers()
-    except ValueError as exc:
-        command.error(str(exc))
+        if args.compare:
+            return compare_files(args.compare)
 
-    warn_cleartext = bool(secret) and is_cleartext_remote(url)
-    if warn_cleartext and not args.allow_insecure_auth:
-        command.error("use wss:// for credentials, or explicitly pass --allow-insecure-auth")
-    try:
+        try:
+            url = endpoint(args.host, args.port, args.url)
+            headers, secret = auth_headers()
+        except ValueError as exc:
+            command.error(str(exc))
+
+        warn_cleartext = bool(secret) and is_cleartext_remote(url)
+        if warn_cleartext and not args.allow_insecure_auth:
+            command.error("use wss:// for credentials, or explicitly pass --allow-insecure-auth")
+        if args.snapshot:
+            return asyncio.run(run(args, url, headers, secret, "", warn_cleartext))
+
         script = args.gcode[0] if args.gcode else ""
         use_stdin = args.interactive or not (args.gcode or args.follow)
         if use_stdin:
