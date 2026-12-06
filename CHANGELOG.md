@@ -1,0 +1,13 @@
+# Changelog
+
+## v0.1.0 beta
+
+First official release candidate, based on accepted internal v0.4.0. The earlier v0.1.0 through v0.4.0 labels identify unpublished development iterations. Historical qualification records keep those labels.
+
+- Install the `klip` console command from a Python wheel, source distribution, or checkout using pip or pipx.
+- Send UTF-8 G-code via Moonraker with a quoted argument, redirected input, or interactive input. Follow the shared console without submitting G-code.
+- Use JSON Lines to distinguish broadcasts from a matched result, including confirmed completion, definitive failure, and an unknown execution outcome.
+- Use a deadline, authenticated WebSocket, or TLS as the workflow requires. A submitted script is never automatically replayed.
+- Handle console output with byte-bounded buffering, batched writes, an incomplete-output marker, and a best-effort JSON result on stderr when stdout cannot deliver it.
+
+See the [release notes](docs/releases/v0.1.0.md) for evidence and remaining limits.

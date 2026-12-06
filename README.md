@@ -2,9 +2,11 @@
 
 `klip` is a Unix CLI for the Klipper G-code console through Moonraker. It supports shell pipelines, scripts, an interactive console, and live console monitoring.
 
-## Install from this checkout
+## Install the v0.1.0 beta
 
-Use Bash, Python 3.10 or newer, and a Python environment with pip and venv. The first install typically downloads the build backend and the single runtime dependency, `websockets`.
+Use Python 3.10 or newer on a Unix-like system. From a checkout, use either pip in a virtual environment or pipx for an isolated command. The installation can download the build backend and the single runtime dependency, `websockets`.
+
+**With pip**
 
 ```bash
 python3 -m venv .venv
@@ -13,6 +15,16 @@ python -m pip install .
 klip --version
 klip --help
 ```
+
+**With pipx**
+
+```bash
+pipx install .
+klip --version
+klip --help
+```
+
+If you have the prepared wheel, replace `.` in either installer command with `./klipipe-0.1.0-py3-none-any.whl`. With pip you can also install `./klipipe-0.1.0.tar.gz`. See the [release notes](docs/releases/v0.1.0.md) for the beta scope and qualification limits.
 
 ## Use
 

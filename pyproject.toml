@@ -4,13 +4,22 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "klipipe"
-version = "0.4.0"
+version = "0.1.0"
 description = "Unix CLI for the Klipper G-code console via Moonraker"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]
 dependencies = ["websockets>=16,<17"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Operating System :: POSIX",
+    "Programming Language :: Python :: 3 :: Only",
+]
+
+[project.urls]
+Repository = "https://github.com/danielbrownjr/klipipe"
 
 [project.scripts]
 klip = "klipipe.cli:main"
