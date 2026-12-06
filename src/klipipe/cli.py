@@ -13,7 +13,7 @@ from .client import Moonraker
 from .config import auth_headers, endpoint, is_cleartext_remote, positive_timeout
 from .errors import ClientError, RpcError
 from .streams import DIAGNOSTIC_DRAIN_TIMEOUT, INTERRUPT_DRAIN_TIMEOUT, StreamWriter
-from .terminal import columns, connection_label, mobile_layout, styled, supports_color
+from .terminal import columns, compact_authority, connection_label, mobile_layout, styled, supports_color
 
 PROBE_TIMEOUT = 5.0
 FALLBACK_MESSAGE_CHARS = 1024
@@ -35,6 +35,7 @@ class Output:
         self.color = self.human_terminal and supports_color(sys.stderr)
         self.reported_failure = False
         self.reported_redaction = False
+        self.interrupt_echo_line = False
 
     @property
     def failure(self):
@@ -46,9 +47,10 @@ class Output:
     def redact(self, text: str) -> str:
         return text.replace(self.secret, "[redacted]") if self.secret else text
 
-    def diagnostic(self, text: str, *, warning: bool = False) -> None:
+    def diagnostic(self, text: str, *, warning: bool = False, new_line: bool = False) -> None:
         prefix = styled("klip:", "33" if warning else "31", enabled=self.color)
-        self.stderr.write(f"{prefix} {text}\n")
+        line_break = "\n" if new_line else ""
+        self.stderr.write(f"{line_break}{prefix} {text}\n")
 
     def connected(self, url: str, *, following: bool) -> None:
         width = columns(sys.stderr)
@@ -58,8 +60,9 @@ class Output:
         authority = self.redact(address.partition("://")[2])
         if mobile_layout(width, self.mobile):
             mode = " live" if following else ""
-            if authority and len(brand) + len(mode) + 2 + len(authority) <= width:
-                mode += f"  {authority}"
+            target = compact_authority(authority, width - len(brand) - len(mode) - 2)
+            if target:
+                mode += f"  {target}"
             self.stderr.write(title + mode + "\n")
             return
 
@@ -292,7 +295,10 @@ async def execute(client: Moonraker, output: Output, request_id: int, script: st
         output.diagnostic(f"execution outcome unknown: {exc}", warning=True)
         return await output.finish(request_id, "unknown", 6, str(exc))
     except asyncio.CancelledError:
-        output.diagnostic("interrupted with a request in flight (execution outcome unknown)", warning=True)
+        output.diagnostic(
+            "interrupted with a request in flight (execution outcome unknown)",
+            warning=True, new_line=output.interrupt_echo_line,
+        )
         await output.finish(request_id, "unknown", 6, "interrupted")
         raise
 
@@ -356,6 +362,7 @@ async def run(args, url: str, headers: dict[str, str], secret: str, script: str,
         nonlocal interrupted
         if interrupted is None:
             interrupted = signum
+            output.interrupt_echo_line = signum == signal.SIGINT and output.human_terminal
             task.cancel()
 
     for signum in (signal.SIGINT, signal.SIGTERM):

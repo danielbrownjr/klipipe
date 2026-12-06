@@ -50,7 +50,7 @@ Interactive mode validates and submits one non-blank UTF-8 line at a time. An in
 
 ### Terminal experience
 
-Interactive sessions with terminal stdin and stderr display a KliPipe header after authorization, then use `klip> ` for input. Follow mode shows its connection header on terminal stderr. At 40 columns or fewer, the terminal uses a single startup line, a three-column `k> ` prompt, and compact help with keyboard guidance. The header shows the destination as space permits. The active tty or tmux pane supplies the width for each new prompt. After a resize, finish the current line to see the new prompt.
+Interactive sessions with terminal stdin and stderr display a KliPipe header after authorization, then use `klip> ` for input. Follow mode shows its connection header on terminal stderr. At 40 columns or fewer, the terminal uses a single startup line, a three-column `k> ` prompt, and compact help with keyboard guidance. A `~` marks a shortened destination in the compact header. The port stays visible when space permits. The active tty or tmux pane supplies the width for each new prompt. After a resize, finish the current line to see the new prompt.
 
 The terminal handles Backspace, input echo and its configured line-clear key, typically Ctrl-U. Enter sends a line. Console text wraps at the terminal margin, preserving the full text for copying or redirection. Live broadcasts can appear while you type. Redirect interactive stdout to a file if you want to keep that pane clear, and use `--follow` in a second pane for live output.
 

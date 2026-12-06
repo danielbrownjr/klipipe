@@ -400,3 +400,22 @@ The mobile layout has passed focused, package, tmux and simulator checks. Update
 ## 2026-12-06T16:49:12Z — Close the sprint with the mobile candidate in draft review
 
 SSH and the PR API confirmed that draft PR #3 advances to the evaluated mobile candidate 0c5c5a5. The direct GitHub readback matched the prepared commit message and draft description, including both verified Drive links. The draft is open against main and the Actions run count is unchanged. Record the report and journal in a documentation-only follow-up. The next review can include the real iPhone/Blink viewport, which was unavailable for this sprint's local tests.
+
+
+## 2026-12-06T17:17:11Z — Open v0.1.1 final remediation
+
+The clean terminal worktree and open private draft PR #3 share the expected head 483dec273f5319afc7a46b870e07870f9df84973. The independent disposition supplied for this assignment is approve with nonblocking recommendations. Scope is T-2 compact target identity and T-4 in-flight Ctrl-C formatting. Next reproduce those cases against the baseline, then make bounded presentation changes. Hosted CI is reserved for the consolidated run coordinated by Sara and Dan.
+
+
+## 2026-12-06T17:19:02Z — Reproduce both findings and bound the fixes
+
+A child-only DNS shim mapped a long synthetic printer hostname to a loopback Moonraker mock. The installed baseline showed bare KliPipe in 24- and 32-column interactive sessions and forced compact at 60, and only KliPipe live in 40-column follow. Desktop at 80 retained the full origin. A controlling PTY with ECHOCTL reproduced GET_POSITION, then ^Cklip on the same diagnostic line. The redirected text and JSON cases and attached SIGTERM control retained their exact outputs.
+
+For T-2, fit a printable, credential-masked authority into the mobile title. Use an ASCII truncation mark, keep explicit ports when there is room for a useful host prefix, and keep IPv6 brackets. Preserve the whole redaction marker when the masked authority cannot fit. For T-4, prefix the existing in-flight warning with a newline only for SIGINT on human terminal stderr. This preserves the first-signal decision, request outcome, bytes on redirected stderr and JSON. Neither change needs a line editor, transport changes or additional dependencies.
+
+
+## 2026-12-06T17:21:31Z — Freeze the focused product candidate
+
+The installed preview passed 17 terminal cases and eight target-identity cases. The human PTY transcript now separates ^C from the warning, with one submitted command and exit 130. The redirected and JSON diagnostics matched baseline bytes, and SIGTERM remained 143. T-2 retained compact authorities in 24-, 32- and 40-column PTYs, forced compact at 60 and full desktop at 80. Width, IPv6 brackets, explicit ports, synthetic credential masking and printable authority handling passed focused checks. A code inspection also found that a numeric hostname without a colon could be mistaken for a port. The final implementation requires the separator, with an added regression assertion to be tested in the exact suite.
+
+T-1 asynchronous prompt redrawing, T-3 hidden-option abbreviation, T-5 help below 24 columns and O-2 peer-supplied terminal control characters are deferred. O-1 is accepted as intentional per the review disposition. Next build the exact committed product candidate and run both installed suites.

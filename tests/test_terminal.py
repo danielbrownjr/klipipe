@@ -6,6 +6,7 @@ import os
 import pty
 import re
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -28,6 +29,7 @@ HELP_FLAGS = (
 )
 SGR = re.compile(rb"\x1b\[[0-9;]*m")
 WAIT = 5
+INTERRUPTION = b"klip: interrupted with a request in flight (execution outcome unknown)\n"
 # Give the command a foreground controlling terminal so VINTR is exercised by
 # the kernel. The small exec shim avoids preexec_fn in the threaded test runner.
 ACQUIRE_TTY = (
@@ -108,7 +110,7 @@ async def read_until_exit(process, master):
 
 
 @asynccontextmanager
-async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty", env=None):
+async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty", env=None, echo=False):
     environment = os.environ.copy()
     for key in ("MOONRAKER_API_KEY", "MOONRAKER_ACCESS_TOKEN", "NO_COLOR",
                 "PYTHONPATH", "COLUMNS", "LINES"):
@@ -122,6 +124,8 @@ async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty"
         resize_terminal(slave, width)
         modes = termios.tcgetattr(slave)
         modes[3] = (modes[3] | termios.ICANON | termios.ISIG) & ~termios.ECHO
+        if echo:
+            modes[3] |= termios.ECHO | getattr(termios, "ECHOCTL", 0)
         modes[6][termios.VERASE] = b"\x7f"
         modes[6][termios.VKILL] = b"\x15"
         modes[6][termios.VEOF] = b"\x04"
@@ -281,17 +285,22 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
         async with moonraker(handler) as url:
             authority = urlsplit(url).netloc.encode()
             title_with_authority = b"KliPipe  " + authority
-            narrow_title = title_with_authority if len(title_with_authority) <= 22 else b"KliPipe"
-            for env, width, title in (
-                ({"NO_COLOR": "1"}, 22, narrow_title),
-                ({"TERM": "dumb"}, 28, title_with_authority),
+            port = str(urlsplit(url).port).encode()
+            for env, width in (
+                ({"NO_COLOR": "1"}, 22),
+                ({"TERM": "dumb"}, 28),
             ):
                 with self.subTest(env=env, width=width):
                     async with terminal("--url", url, "--interactive", width=width, env=env) as (process, tty):
                         startup = await read_until(tty, MOBILE_PROMPT)
                         self.assertNotIn(b"\x1b", startup)
                         rendered = plain(startup)
-                        self.assertEqual(rendered.splitlines()[0], title)
+                        title = rendered.splitlines()[0]
+                        if len(title_with_authority) <= width:
+                            self.assertEqual(title, title_with_authority)
+                        else:
+                            self.assertTrue(title.startswith(b"KliPipe  127."), title)
+                            self.assertTrue(title.endswith(b"~:" + port), title)
                         self.assertTrue(rendered.endswith(MOBILE_PROMPT), rendered)
                         self.assertTrue(all(len(line) <= width for line in rendered.splitlines()), rendered)
                         os.write(tty, b"\x04")
@@ -362,7 +371,7 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
                     replied.clear()
         self.assertEqual(scripts, ["GET_POSITION"] * 2)
 
-    async def test_terminal_interrupt_retains_unknown_outcome_with_no_replay(self):
+    async def in_flight_interruption(self, signum, *, echo=False, as_json=False, stderr="tty"):
         arrived = asyncio.Event()
         scripts = []
 
@@ -375,15 +384,41 @@ class TerminalTests(unittest.IsolatedAsyncioTestCase):
                 scripts.append(json.loads(replay)["params"]["script"])
 
         async with moonraker(handler) as url:
-            async with terminal("--url", url, "--interactive", "--mobile") as (process, tty):
-                await read_until(tty, MOBILE_PROMPT)
+            flags = ("--json",) if as_json else ()
+            async with terminal("--url", url, "--interactive", "--mobile", *flags,
+                                echo=echo, stderr=stderr) as (process, tty):
+                if stderr == "tty" and not as_json:
+                    await read_until(tty, MOBILE_PROMPT)
                 os.write(tty, b"GET_POSITION\n")
                 await asyncio.wait_for(arrived.wait(), WAIT)
-                os.write(tty, b"\x03")
-                out, _ = await asyncio.wait_for(process.communicate(), WAIT)
-                diagnostic = plain(pending(tty))
-        self.assertEqual((process.returncode, out, scripts), (130, b"", ["GET_POSITION"]))
-        self.assertIn(b"execution outcome unknown", diagnostic)
+                if signum == signal.SIGINT:
+                    os.write(tty, b"\x03")
+                else:
+                    process.send_signal(signum)
+                out, err = await asyncio.wait_for(process.communicate(), WAIT)
+                diagnostic = pending(tty).replace(b"\r\n", b"\n") if err is None else err
+        return process.returncode, out, diagnostic, scripts
+
+    @unittest.skipUnless(hasattr(termios, "ECHOCTL"), "TTY must support caret echo of control characters")
+    async def test_terminal_interrupt_starts_diagnostic_below_echo_and_keeps_unknown_outcome(self):
+        code, out, diagnostic, scripts = await self.in_flight_interruption(signal.SIGINT, echo=True)
+        self.assertEqual((code, out, scripts), (130, b"", ["GET_POSITION"]))
+        self.assertEqual(plain(diagnostic), b"GET_POSITION\n^C\n" + INTERRUPTION)
+
+    async def test_redirected_and_json_interrupt_diagnostics_keep_their_byte_format(self):
+        code, out, diagnostic, scripts = await self.in_flight_interruption(
+            signal.SIGINT, stderr=asyncio.subprocess.PIPE,
+        )
+        self.assertEqual((code, out, diagnostic, scripts), (130, b"", INTERRUPTION, ["GET_POSITION"]))
+
+        code, out, diagnostic, scripts = await self.in_flight_interruption(signal.SIGINT, as_json=True)
+        self.assertEqual((code, diagnostic, scripts), (130, INTERRUPTION, ["GET_POSITION"]))
+        self.assertEqual(out, b'{"type": "result", "request_id": 2, "outcome": "unknown", "message": "interrupted"}\n')
+
+    async def test_sigterm_does_not_add_an_interactive_line_break(self):
+        code, out, diagnostic, scripts = await self.in_flight_interruption(signal.SIGTERM)
+        self.assertEqual((code, out, scripts), (143, b"", ["GET_POSITION"]))
+        self.assertEqual(plain(diagnostic), INTERRUPTION)
 
     async def test_mobile_deadline_preserves_unknown_json_result_and_plain_diagnostic(self):
         scripts = []

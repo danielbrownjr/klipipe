@@ -45,3 +45,33 @@ def connection_label(url: str) -> str:
     if not (authority.isascii() and authority.isprintable()):
         return ""
     return f"{parts.scheme}://{authority}"
+
+
+def compact_authority(authority: str, width: int) -> str:
+    """Fit a printable, credential-masked authority into the mobile header."""
+    if len(authority) <= width:
+        return authority
+    marker = "[redacted]"
+    if marker in authority:
+        return marker if len(marker) <= width else ""
+
+    host, separator, port = authority.rpartition(":")
+    if separator and port.isdecimal():
+        suffix = f":{port}"
+    else:
+        host, suffix = authority, ""
+
+    ipv6 = host.startswith("[") and host.endswith("]")
+    frame = 2 if ipv6 else 0
+    if width - len(suffix) < frame + 3:
+        suffix = ""
+    budget = width - len(suffix) - frame
+    if budget < 2:
+        return ""
+
+    label = host[1:-1] if ipv6 else host
+    if len(label) > budget:
+        label = label[:budget - 1] + "~"
+    if ipv6:
+        label = f"[{label}]"
+    return label + suffix
