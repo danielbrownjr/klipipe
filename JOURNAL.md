@@ -664,3 +664,27 @@ An established observer marks fatal history, protocol and RPC failures with one 
 The installed preview passed 37 focused observations in 25.449 seconds. The baseline negotiated compression in all five direct CLI modes and failed after the unrelated extreme-exponent frame. The preview refused the extension in those same five modes. Terminal-event ordering, RPC rejection masking, exact matched decimals, the clipped-source redaction flag and the empty-to-full ambiguity are covered by deterministic tests.
 
 The in-house baseline stress reproduced a sampled 131,684 KiB peak and 4.732-second SIGTERM exit during compressed text flood to /dev/null. A comparable old-wheel no-compression control reduced its peak to roughly 30 MiB and signal time to about 1.07 seconds. The committed standalone loopback probe separates empirical RSS and latency checks from cross-platform tests. The exact-wheel simulator verifier matched ten baseline package files, rejected an altered source package and rejected an incorrect digest before startup. Next build and test the exact remediation revision and run all simulator and flood conditions.
+
+
+## 2026-12-08T23:39:43Z — Verify exact flood limits and the pinned bench
+
+The exact candidate wheel and sdist built from `1f441840e7cbe8a35df021cc4d06c34a7b595e12`. Package metadata, byte-for-byte installed source modules and license, help/version, and four Afterimage transcripts passed in the fresh environments. Full CPython 3.10 and 3.14 suites are running.
+
+In the exact deflate-capable-peer stress run, the client offered and negotiated no extension. Text observation sent to /dev/null exited after SIGTERM/SIGINT in 1.059/1.058 seconds, at 30,568/30,836 KiB sampled RSS. All nine cases passed. Held stdout produced bounded buffer failure, exit 1 in 5.962 seconds, and preserved the signal exit paths. The original compressed baseline on the same fixture took 4.752/4.790 seconds at 131,776/131,840 KiB. The pinned upstream exact-wheel bench passed 72/72 with p95 of 936.438/897.038/922.665 ms. The stable and constrained runs follow serially.
+
+
+## 2026-12-08T23:42:40Z — Complete the three exact-wheel upstream runs
+
+Pinned, named stable, and pinned single-CPU runs of the committed installed-wheel launcher completed successfully. Each checked the archived and installed package bytes before startup. They recovered all 216 markers across nine phases, with p95 from 895.056 to 949.145 ms. The constrained run verified inherited affinity for the probe, CLI and Moonraker. The same semantic ingress, delay, rollover and restart checks passed in all three. The source-install smoke on the historical candidate passed separately. This is isolated x86-64 evidence rather than native embedded-host qualification.
+
+The exact wheel passed 159/159 on CPython 3.10.22 in 150.027 seconds and the exact sdist passed 159/159 on CPython 3.14.4 in 88.299 seconds. The unchanged released suite is progressing on the exact Python 3.10 wheel. The original qualification record now has a historical provenance clarification without changing its measurements. Next complete the released-suite tally, verify the final sanitized report bytes on Drive, and update the existing draft.
+
+
+## 2026-12-08T23:44:22Z — Finish the released-suite regression and prepare delivery
+
+The unmodified v0.2.0 regression suite passed 122/122 in 98.320 seconds against the exact candidate wheel on CPython 3.10.22. The sanitized qualification report compiles the exact build digests, measured upstream and flood tables, architecture limits and finding dispositions. The retained reviewer ZIP has a mismatched manifest self-digest, while the archive digest and all 57 payload digests match. Next verify the uploaded report bytes and update the existing draft with the qualified candidate.
+
+
+## 2026-12-08T23:44:46Z — Verify report delivery and prepare the documentation commit
+
+The report was uploaded as Markdown to the Klipipe Drive folder using the designated Techbenders account. Independent metadata readback verified the destination parent, 15,744 bytes, and SHA-256 `42cc7a0061164b6f0b741733281a7382d03fc2fe4402a0e1a334aaa823577612` against the local report. SSH readback still shows the expected pre-push feature head and released main. The workflow is manual-only. Next publish the documentation commit with the qualified product ancestor, then verify PR #17 and preserve Issue #7 open. Hosted and native low-powered qualification remain pending.
