@@ -622,3 +622,22 @@ The observer's two-window state machine uses command and response rows for overl
 The updated installed preview passed 28 focused checks in 15.618 seconds. Further mock runs confirmed both history deadlines, signal exit with a full pipe, and clean delivery of queued observations after a peer close. Text masking now scans the original credential matches and emits only complete visible pieces within the excerpt budget, rather than allocating a redacted copy of an entire frame. Its large repeated-secret control and all 18 state tests passed.
 
 The stable-pair preview recovered all 72 eligible command observations across three phases below the lag target. A fixture expected a raw newline in a text event and timed out on Klipipe's intentionally visible escape. Correcting the fixture preserved the full-multiline assertion, and the next preview passed the stable scenarios. Use only the exact candidate runs for final metrics. The disposable runner retains the original isolation guard and supports both pinned and stable upstream modes.
+
+
+## 2026-12-08T21:56:16Z — Verify both installed distributions and pinned upstream
+
+Built wheel and sdist from the exact `ed7ce1142d0115ab967b396689e67e5b38708a0d` Git archive. All ten runtime modules and the license match the source and both installed environments. The wheel RECORD validates all 16 entries. The pristine sdist comparison verified 61 tracked files. Help and version, dependencies, and all four shipped Afterimage transcripts passed in both installs. The full suites passed 152 tests each on Linux x86-64 CPython 3.11.18 (wheel, 78.119 s) and 3.14.4 (sdist, 87.176 s).
+
+The exact wheel passed the pinned upstream suite, including the slow poll, concurrent and interrupted submissions, alternate ingress and both restarts. All 72 eligible markers were recovered with phase p95 of 943.609, 899.924 and 934.927 ms. The exact stable run is in progress. A separate one-CPU affinity run will characterize a constrained software fixture if available. Native low-powered and hosted qualification remain outside local evidence.
+
+
+## 2026-12-08T21:58:08Z — Complete exact-wheel simulator and constrained runs
+
+Pinned and named stable upstream suites both exited 0 using the exact wheel and exact fixture revision. Stable recovered 24/24 markers in each phase, with p95 of 948.656, 901.570 and 932.865 ms. Both exercised submission paths, queued and interrupted calls, separate live responses, slow history, rollover, isolated Klippy restart and a terminating Moonraker disconnect. The supplemental private one-CPU x86-64 run repeated all phases below 1.5 seconds and measured active CPU and RSS. It does not qualify native low-powered hosts.
+
+The first report-generation pass treated the separate wheel provenance JSON line as a measurement record. The corrected generator reads only records carrying a case field, and the shared report omits raw provenance paths. The sanitized report records timings, bytes, process overhead, package SHA-256s and review targets. Next verify Drive delivery and open a draft against unchanged main.
+
+
+## 2026-12-08T21:59:06Z — Verify report delivery and prepare owner review
+
+Drive readback verified the sanitized Markdown in the authorized Klipipe folder, 11,920 bytes with SHA-256 `5bb87d7869f600a021330d63651dc9797f0ac1754af55319b2105d4880405099`. The documentation follow-up adds only the report and journal. The tested implementation, fixtures, and package provenance remain at `ed7ce1142d0115ab967b396689e67e5b38708a0d`. Publish only the feature branch and an open draft that references #7. Hosted CI, independent review, native low-powered qualification, and promotion remain pending.
