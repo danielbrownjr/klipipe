@@ -641,3 +641,26 @@ The first report-generation pass treated the separate wheel provenance JSON line
 ## 2026-12-08T21:59:06Z — Verify report delivery and prepare owner review
 
 Drive readback verified the sanitized Markdown in the authorized Klipipe folder, 11,920 bytes with SHA-256 `5bb87d7869f600a021330d63651dc9797f0ac1754af55319b2105d4880405099`. The documentation follow-up adds only the report and journal. The tested implementation, fixtures, and package provenance remain at `ed7ce1142d0115ab967b396689e67e5b38708a0d`. Publish only the feature branch and an open draft that references #7. Hosted CI, independent review, native low-powered qualification, and promotion remain pending.
+
+
+## 2026-12-08T23:32:00Z — Open independent observation remediation
+
+The clean feature worktree, SSH remote and open draft PR #17 agree at `b93190e54a2c80894f85ad147354e8de7d9aeaf7`. Main is still the v0.2.0 baseline `75aa51afe4e140df8cb73b9b92bb16635abaf67f`. The previous tested product commit `ed7ce1142d0115ab967b396689e67e5b38708a0d` has the expected tree. The historical discovery branch and existing main worktree changes remain in place. All four canonical references resolved.
+
+The seven observations govern this remediation. Retrieve the complete independent review and journal, and verify the evidence ZIP and internal manifest before relying on its contents. Then isolate transport and verification work from the documented observation contract. The bench is limited to disposable loopback and software-MCU environments.
+
+
+## 2026-12-08T23:34:35Z — Verify review evidence and choose scoped transport fixes
+
+Read the full review, journal, qualification and feasibility reports. The ZIP SHA-256 matches `e334a77604ca6302ab0aabe72a4549bb79418e215c18e1187fe158a2244f33ac`. ZIP CRC and paths checked out. The manifest matches all 57 non-manifest files. Its own listed self-digest is stale, and three other entries are directory markers. Archive bytes and member payloads were verified, but the manifest self-entry could not be verified. Read the five Python scripts as text and did not execute them. We will independently measure the loopback flood.
+
+Disable compression at the direct handshake, retain the frame and output limits, and reuse the first ordinary decode to classify the frame and match its ID. Decode the successful matched history reply again with Decimal, before later notifications are emitted. Leave unrelated notifications and rejection payloads on ordinary decoding. A second pass on bounded matched history is preferable to imposing Decimal cost and failure modes on every notification.
+
+An established observer marks fatal history, protocol and RPC failures with one payload-free terminating gap. A denied HTTP upgrade never establishes a session and remains stderr-only. After upgrade, a rejected history authorization emits only the generic terminal marker and generic stderr. Independent live notifications retain their wire order. Use the existing output priority and signal exit paths, and share the snapshot-safe bounded RPC diagnostic for non-authorization rejections.
+
+
+## 2026-12-08T23:37:04Z — Verify preview fixes and freeze the remediation candidate
+
+The installed preview passed 37 focused observations in 25.449 seconds. The baseline negotiated compression in all five direct CLI modes and failed after the unrelated extreme-exponent frame. The preview refused the extension in those same five modes. Terminal-event ordering, RPC rejection masking, exact matched decimals, the clipped-source redaction flag and the empty-to-full ambiguity are covered by deterministic tests.
+
+The in-house baseline stress reproduced a sampled 131,684 KiB peak and 4.732-second SIGTERM exit during compressed text flood to /dev/null. A comparable old-wheel no-compression control reduced its peak to roughly 30 MiB and signal time to about 1.07 seconds. The committed standalone loopback probe separates empirical RSS and latency checks from cross-platform tests. The exact-wheel simulator verifier matched ten baseline package files, rejected an altered source package and rejected an incorrect digest before startup. Next build and test the exact remediation revision and run all simulator and flood conditions.

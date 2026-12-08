@@ -171,13 +171,22 @@ class ObservationTests(unittest.TestCase):
         self.assertIn('"server_time":1E-999999}', self.lines[-2])
 
     def test_transport_gap_can_be_only_event_and_terminates_stream(self):
-        self.probe.transport_lost()
-        self.probe.transport_lost()
+        self.probe.terminate(transport_lost=True)
+        self.probe.terminate()
         self.probe.response("late")
         self.history(row("late"))
         gap, = self.events()
         self.assertEqual((gap["type"], gap["reason"], gap["missing"], gap["action"]),
                          ("observation_gap", "transport_lost", None, "terminate"))
+
+    def test_session_failure_can_be_only_event_and_keeps_first_termination_reason(self):
+        self.probe.terminate()
+        self.probe.terminate(transport_lost=True)
+        self.probe.response("late")
+        self.history(row("late"))
+        gap, = self.events()
+        self.assertEqual((gap["type"], gap["reason"], gap["missing"], gap["action"]),
+                         ("observation_gap", "session_failed", None, "terminate"))
 
     def test_metadata_only_does_not_include_or_render_payload(self):
         for as_json in (True, False):
@@ -219,6 +228,13 @@ class ObservationTests(unittest.TestCase):
         self.assertEqual(masked["text"], "[redacted]")
         self.assertTrue(masked["redacted"])
         self.assertNotIn("text_truncated", masked)
+
+    def test_hidden_tail_credential_still_sets_redaction_flag(self):
+        self.probe.response("x" * 2048 + "secret-token")
+        event = self.events()[-1]
+        self.assertEqual(event["text"], "x" * 1024)
+        self.assertTrue(event["redacted"] and event["text_truncated"])
+        self.assertNotIn("[redacted]", event["text"])
 
     def test_full_payload_matching_a_short_credential_only_emits_bounded_masks(self):
         probe = Observation(self.lines.append, "x", as_json=True, show_text=True)

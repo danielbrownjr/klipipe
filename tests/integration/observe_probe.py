@@ -243,6 +243,47 @@ def moonraker_pid():
     raise AssertionError("Private Moonraker process not found")
 
 
+@asynccontextmanager
+async def measure_resources(command, name):
+    pids = {"cli": command.process.pid, "moonraker": moonraker_pid()}
+    masks = {process: sorted(os.sched_getaffinity(pid)) for process, pid in {"probe": 0, **pids}.items()}
+    expected_cpu = os.environ.get("KLIPIPE_BENCH_CPU")
+    if expected_cpu is not None:
+        assert all(mask == [int(expected_cpu)] for mask in masks.values()), masks
+    initial = {process: process_usage(pid) for process, pid in pids.items()}
+    peak = {process: rss for process, (_, rss) in initial.items()}
+    began = time.monotonic()
+    done = asyncio.Event()
+
+    async def collect():
+        while True:
+            current = {process: process_usage(pid) for process, pid in pids.items()}
+            for process, (_, rss) in current.items():
+                peak[process] = max(peak[process], rss)
+            if done.is_set():
+                return current
+            try:
+                await asyncio.wait_for(done.wait(), 0.1)
+            except TimeoutError:
+                pass
+
+    sampler = asyncio.create_task(collect())
+    try:
+        yield
+    except BaseException:
+        sampler.cancel()
+        await asyncio.gather(sampler, return_exceptions=True)
+        raise
+    done.set()
+    final = await sampler
+    print(json.dumps({
+        "case": f"{name}-resources", "elapsed_s": round(time.monotonic() - began, 3),
+        "tick_hz": os.sysconf("SC_CLK_TCK"),
+        "cpu_ticks": {process: final[process][0] - initial[process][0] for process in pids},
+        "peak_rss_kib": peak, "cpu_affinity": masks,
+    }), flush=True)
+
+
 async def idle(mode):
     async with observe(mode=mode, text=False) as (command, relay):
         if mode == "observe":
@@ -251,38 +292,29 @@ async def idle(mode):
             async with asyncio.timeout(5):
                 while not relay.methods or not relay.response_bytes:
                     await asyncio.sleep(0.01)
-        pids = {"cli": command.process.pid, "moonraker": moonraker_pid()}
-        initial = {name: process_usage(pid) for name, pid in pids.items()}
-        peak = {name: rss for name, (_, rss) in initial.items()}
         began = time.monotonic()
-        while time.monotonic() - began < IDLE_SECONDS:
-            await asyncio.sleep(0.1)
-            current = {name: process_usage(pid) for name, pid in pids.items()}
-            for name, (_, rss) in current.items():
-                peak[name] = max(peak[name], rss)
+        async with measure_resources(command, f"idle-{mode}"):
+            await asyncio.sleep(IDLE_SECONDS)
         elapsed = time.monotonic() - began
         await command.finish(143, signum=signal.SIGTERM)
         if mode == "observe":
             assert len(relay.polls) >= 4 and not command.typed("command_observed"), command.events
         print_metrics(f"idle-{mode}", relay, elapsed)
-        print(json.dumps({
-            "case": f"idle-{mode}-resources", "elapsed_s": round(elapsed, 3), "tick_hz": os.sysconf("SC_CLK_TCK"),
-            "cpu_ticks": {name: current[name][0] - initial[name][0] for name in pids}, "peak_rss_kib": peak,
-        }), flush=True)
 
 
 async def performance(submitter, index, phase):
     async with observe() as (command, relay):
         began = await start(command, relay)
         submitted = {}
-        for step in range(SAMPLES):
-            deadline = began + phase + step * SUBMISSION_PERIOD
-            await asyncio.sleep(max(0, deadline - time.monotonic()))
-            script = f"RESPOND MSG=observe-profile-{index}-{step:02d}"
-            submitted[script] = time.monotonic()
-            assert "result" in await submitter.script(script), script
-        await command.wait_for(lambda event: event.get("text") == script
-                               and event["type"] == "command_observed", script)
+        async with measure_resources(command, f"profile-{index}"):
+            for step in range(SAMPLES):
+                deadline = began + phase + step * SUBMISSION_PERIOD
+                await asyncio.sleep(max(0, deadline - time.monotonic()))
+                script = f"RESPOND MSG=observe-profile-{index}-{step:02d}"
+                submitted[script] = time.monotonic()
+                assert "result" in await submitter.script(script), script
+            await command.wait_for(lambda event: event.get("text") == script
+                                   and event["type"] == "command_observed", script)
         await command.finish(143, signum=signal.SIGTERM)
         commands = command.typed("command_observed")
         assert [event["text"] for _, event in commands] == list(submitted), commands

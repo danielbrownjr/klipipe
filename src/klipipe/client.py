@@ -37,17 +37,17 @@ class DirectConnection(connect):
 
 class Moonraker:
     def __init__(self, url: str, headers: dict[str, str], connect_timeout: float,
-                 on_console: Callable[[str], None] | None, *, exact_floats: bool = False):
+                 on_console: Callable[[str], None] | None, *, exact_reply_floats: bool = False):
         # The transport can log handshake headers at DEBUG level.
         logger = logging.Logger("klipipe.transport")
         logger.addHandler(logging.NullHandler())
         self.connection = DirectConnection(
             url, additional_headers=headers, open_timeout=connect_timeout,
-            close_timeout=1, max_size=MAX_MESSAGE_BYTES, proxy=None,
+            close_timeout=1, max_size=MAX_MESSAGE_BYTES, proxy=None, compression=None,
             happy_eyeballs_delay=0.25, logger=logger,
         )
         self.on_console = on_console
-        self.exact_floats = exact_floats
+        self.exact_reply_floats = exact_reply_floats
         self.pending: tuple[int, asyncio.Future, Callable[[object], None] | None] | None = None
         self.show_console = True
         self.stop_console_at_reply = False
@@ -75,11 +75,17 @@ class Moonraker:
     async def _read(self):
         try:
             while True:
-                message = decode_message(await self.socket.recv(), exact_floats=self.exact_floats)
+                frame = await self.socket.recv()
+                message = decode_message(frame)
                 identifier = response_id(message)
                 if self.pending is not None:
                     request_id, reply, on_result = self.pending
                     if request_id == identifier and not reply.done():
+                        if self.exact_reply_floats and "result" in message and "error" not in message:
+                            # Notifications and rejected RPCs keep ordinary decoding.
+                            # Release the first object before decoding this history reply exactly.
+                            del message
+                            message = decode_message(frame, exact_floats=True)
                         if self.stop_console_at_reply:
                             self.show_console = False
                         if on_result is not None:

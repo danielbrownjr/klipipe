@@ -21,7 +21,7 @@ from .terminal import columns, compact_authority, connection_label, mobile_layou
 PROBE_TIMEOUT = 5.0
 SNAPSHOT_TIMEOUT = 5.0
 OBSERVATION_TIMEOUT = 5.0
-SNAPSHOT_RPC_MESSAGE_CHARS = 256
+RPC_DIAGNOSTIC_MESSAGE_CHARS = 256
 FALLBACK_MESSAGE_CHARS = 1024
 
 
@@ -322,22 +322,26 @@ async def execute(client: Moonraker, output: Output, request_id: int, script: st
     return await output.finish(request_id, "completed", 0)
 
 
+def read_only_rpc_rejection(output: Output, operation: str, error: RpcError) -> ClientError:
+    if error.unauthorized:
+        return ClientError(f"{operation} authorization rejected", exit_code=4)
+    # Mask a credential in full before clipping a match across the limit.
+    detail = output.redact(str(error))
+    if len(detail) > RPC_DIAGNOSTIC_MESSAGE_CHARS:
+        detail = detail[:RPC_DIAGNOSTIC_MESSAGE_CHARS] + "..."
+    # Use ASCII escapes to keep peer text on one safe diagnostic line.
+    excerpt = json.dumps(detail, ensure_ascii=True)
+    code = output.redact(str(error.code)) if -(2**31) <= error.code < 2**31 else "out-of-range"
+    return ClientError(f"Moonraker {operation} RPC {code}: {excerpt}")
+
+
 async def capture_snapshot(client: Moonraker, output: Output, timeout: float) -> int:
     try:
         result = await client.call(
             1, "printer.objects.query", {"objects": {"gcode_move": list(FIELDS)}}, timeout,
         )
     except RpcError as exc:
-        if exc.unauthorized:
-            raise ClientError("snapshot authorization rejected", exit_code=4) from None
-        # A secret that straddles the excerpt limit must be masked in full.
-        detail = output.redact(str(exc))
-        if len(detail) > SNAPSHOT_RPC_MESSAGE_CHARS:
-            detail = detail[:SNAPSHOT_RPC_MESSAGE_CHARS] + "..."
-        # JSON's ASCII representation keeps peer text on one diagnostic line.
-        excerpt = json.dumps(detail, ensure_ascii=True)
-        code = output.redact(str(exc.code)) if -(2**31) <= exc.code < 2**31 else "out-of-range"
-        raise ClientError(f"Moonraker snapshot RPC {code}: {excerpt}") from None
+        raise read_only_rpc_rejection(output, "snapshot", exc) from None
 
     status = result.get("status") if isinstance(result, dict) else None
     if not isinstance(status, dict):
@@ -377,13 +381,13 @@ async def observe(client: Moonraker, output: Output, observer: Observation, time
         if client.reader.done():
             return client.reader.result()
         return polling.result()
-    except TransportClosed:
-        observer.transport_lost()
-        raise
     except RpcError as exc:
-        if exc.unauthorized:
-            raise ClientError("observation authorization rejected", exit_code=4) from None
-        raise ClientError("Moonraker rejected the observation history query") from None
+        observer.terminate()
+        raise read_only_rpc_rejection(output, "observation", exc) from None
+    except ClientError as exc:
+        if exc is not output.failure:
+            observer.terminate(transport_lost=isinstance(exc, TransportClosed))
+        raise
     finally:
         polling.cancel()
         await asyncio.gather(polling, return_exceptions=True)
@@ -396,7 +400,7 @@ async def session(args, url: str, headers: dict[str, str], output: Output, scrip
     if args.observe:
         observer = Observation(output.write, output.secret, as_json=args.json, show_text=args.show_text)
         on_console = observer.response
-    async with Moonraker(url, headers, args.connect_timeout, on_console, exact_floats=args.observe) as client:
+    async with Moonraker(url, headers, args.connect_timeout, on_console, exact_reply_floats=args.observe) as client:
         if observer is not None:
             timeout = args.timeout if args.timeout is not None else OBSERVATION_TIMEOUT
             return await observe(client, output, observer, timeout)

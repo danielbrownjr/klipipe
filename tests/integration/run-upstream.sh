@@ -3,6 +3,7 @@ set -euo pipefail
 
 if [[ "${1:-}" == "--help" ]]; then
     printf '%s\n' 'Usage: tests/integration/run-upstream.sh [--baseline | --afterimage | --observe | --observe-stable] [GIT_REVISION]' \
+        '       tests/integration/run-upstream.sh (--observe | --observe-stable) [--wheel FILE --wheel-sha256 SHA256] [--single-cpu] [GIT_REVISION]' \
         'Runs pinned upstream processes with a private software MCU on Linux x86-64.' \
         '--baseline accepts the missing JSON dispatch field from Sprint 2.' \
         '--afterimage checks leaked and restored macro state with portable snapshots.' \
@@ -34,9 +35,50 @@ case "${1:-}" in
         shift
         ;;
 esac
-if (( $# > 1 )); then
-    printf '%s\n' 'Expected at most one Git revision' >&2
+die() {
+    printf '%s\n' "$1" >&2
     exit 2
+}
+
+wheel=
+wheel_sha=
+single_cpu=0
+while (( $# )); do
+    case "$1" in
+        --wheel)
+            [[ "$probe" == observe_probe.py && -z "$wheel" && ${2:-} == *.whl ]] || die 'Expected one wheel file for an observation probe'
+            wheel=$2
+            shift 2
+            ;;
+        --wheel-sha256)
+            [[ "$probe" == observe_probe.py && -z "$wheel_sha" && ${2:-} =~ ^[0-9a-fA-F]{64}$ ]] || die 'Expected one 64-digit SHA256 for an observation wheel'
+            wheel_sha=${2,,}
+            shift 2
+            ;;
+        --single-cpu)
+            [[ "$probe" == observe_probe.py && "$single_cpu" == 0 ]] || die 'Expected --single-cpu once for an observation probe'
+            single_cpu=1
+            shift
+            ;;
+        --)
+            shift
+            break
+            ;;
+        -*) die "Unknown option: $1" ;;
+        *) break ;;
+    esac
+done
+if (( $# > 1 )); then
+    die 'Expected at most one Git revision'
+fi
+checksum() {
+    local actual
+    actual=$(sha256sum < "$1")
+    [[ "${actual%% *}" == "$wheel_sha" ]] || die 'Observation wheel SHA256 mismatch'
+}
+if [[ -n "$wheel" || -n "$wheel_sha" ]]; then
+    [[ -n "$wheel_sha" && -f "$wheel" && -r "$wheel" ]] || die 'Pass both a readable wheel file and its expected SHA256'
+    checksum "$wheel"
 fi
 if [[ $(uname -s) != Linux || $(uname -m) != x86_64 || $(id -u) == 0 ]]; then
     printf '%s\n' 'A non-root Linux x86-64 environment is required' >&2
@@ -45,6 +87,16 @@ fi
 for tool in bwrap git ip make uv; do
     command -v "$tool" >/dev/null || { printf 'Required: %s\n' "$tool" >&2; exit 2; }
 done
+affinity=()
+bench_env=()
+if (( single_cpu )); then
+    command -v taskset >/dev/null || die 'Required for --single-cpu: taskset'
+    allowed_cpus=$(awk '$1 == "Cpus_allowed_list:" {print $2}' /proc/self/status)
+    [[ "$allowed_cpus" =~ ^([0-9]+) ]] || die 'Could not determine an allowed CPU'
+    cpu=${BASH_REMATCH[1]}
+    affinity=(taskset --cpu-list "$cpu")
+    bench_env=(--setenv KLIPIPE_BENCH_CPU "$cpu")
+fi
 
 # Follow only the system tool aliases used by the pinned Klipper build.
 # Recreate an alternatives hop in the sandbox without mounting host /etc/alternatives.
@@ -83,8 +135,8 @@ bwrap --unshare-all --ro-bind /usr /usr --symlink usr/bin /bin \
     -- /bin/bash -c '/usr/bin/gcc -dumpfullversion >/dev/null && /usr/bin/python3 --version >/dev/null'
 
 bench=$(mktemp -d /tmp/klipipe-integration.XXXXXX)
-printf 'Workspace: %s\nKlipipe: %s\nKlipper: %s\nMoonraker: %s\n' \
-    "$bench" "$revision" "$klipper" "$moonraker"
+printf 'Start UTC: %s\nWorkspace: %s\nKlipipe: %s\nKlipper: %s\nMoonraker: %s\n' \
+    "$(date -u +%FT%TZ)" "$bench" "$revision" "$klipper" "$moonraker"
 printf 'Toolchain: %s, %s, GCC %s\n' "$(bwrap --version)" "$(uv --version)" "$(/usr/bin/gcc -dumpfullversion)"
 export UV_CACHE_DIR="$bench/cache" UV_PYTHON_INSTALL_DIR="$bench/python"
 
@@ -100,24 +152,43 @@ checkout "$bench/moonraker" "${KLIPIPE_MOONRAKER_SOURCE:-https://github.com/Arks
 
 mkdir "$bench/cli-src" "$bench/home"
 git -C "$project" archive "$revision" | tar -x -C "$bench/cli-src"
-cp "$suite/upstream_probe.py" "$bench/"
-if [[ "$probe" != upstream_probe.py ]]; then
-    cp "$suite/$probe" "$bench/"
+bench_suite=$suite
+if [[ -n "$wheel" ]]; then
+    bench_suite="$bench/cli-src/tests/integration"
+    mkdir "$bench/artifact"
+    staged_wheel="$bench/artifact/${wheel##*/}"
+    cp -- "$wheel" "$staged_wheel"
+    checksum "$staged_wheel"
+    printf 'Klipipe installation: exact wheel\nWheel SHA256: %s\n' "$wheel_sha"
+else
+    printf 'Klipipe installation: source revision\n'
 fi
+cp "$bench_suite/upstream_probe.py" "$bench/"
+if [[ "$probe" != upstream_probe.py ]]; then
+    cp "$bench_suite/$probe" "$bench/"
+fi
+sha256sum "$bench/$probe"
 uv python install 3.12.16 --no-bin
 python=$(uv python find --managed-python 3.12.16)
 "$python" --version
 for component in klippy moonraker cli; do
     environment="$bench/$component-env"
     uv venv -q --python "$python" "$environment"
-    uv pip sync -q --python "$environment/bin/python" "$suite/$component-requirements.txt"
+    uv pip sync -q --python "$environment/bin/python" "$bench_suite/$component-requirements.txt"
     uv pip check -q --python "$environment/bin/python"
 done
-uv pip install -q --python "$bench/cli-env/bin/python" --no-deps --no-build-isolation "$bench/cli-src"
+cli_python="$bench/cli-env/bin/python"
+if [[ -n "$wheel" ]]; then
+    "$python" -I -S "$suite/verify_observer_wheel.py" archive "$staged_wheel" "$bench/cli-src"
+    uv pip install -q --python "$cli_python" --no-deps "$staged_wheel"
+    "$cli_python" -I "$suite/verify_observer_wheel.py" installed "$staged_wheel" "$bench/cli-src"
+else
+    uv pip install -q --python "$cli_python" --no-deps --no-build-isolation "$bench/cli-src"
+fi
 uv pip check -q --python "$bench/cli-env/bin/python"
 "$bench/cli-env/bin/klip" --version
 
-bwrap --unshare-all --new-session --die-with-parent --clearenv \
+"${affinity[@]}" bwrap --unshare-all --new-session --die-with-parent --clearenv \
     --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/sbin /sbin \
     --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
     --dir /etc --ro-bind /etc/passwd /etc/passwd --ro-bind /etc/group /etc/group \
@@ -126,4 +197,6 @@ bwrap --unshare-all --new-session --die-with-parent --clearenv \
     --proc /proc --dev /dev --tmpfs /tmp --dir /run --dir /sys \
     --bind "$bench" "$bench" --chdir "$bench" \
     --setenv PATH /usr/bin:/bin --setenv LANG C.UTF-8 --setenv HOME "$bench/home" \
+    "${bench_env[@]}" \
     -- "$bench/moonraker-env/bin/python" -u "$bench/$probe" "${probe_args[@]}" "${host_namespaces[@]}"
+printf 'End UTC: %s\n' "$(date -u +%FT%TZ)"

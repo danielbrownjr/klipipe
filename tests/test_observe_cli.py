@@ -7,9 +7,11 @@ import unittest
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
+from decimal import Decimal
 from http import HTTPStatus
 from pathlib import Path
 
+from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
 from .mock_moonraker import moonraker, notify, reject, respond
@@ -28,9 +30,14 @@ async def history(socket, request, *rows):
     await respond(socket, request, {"gcode_store": rows})
 
 
+async def raw_result(socket, request, result):
+    await socket.send(f'{{"jsonrpc":"2.0","id":{request["id"]},"result":{result}}}')
+
+
 @dataclass
 class PeerTrace:
     credentials: list = field(default_factory=list)
+    extensions: list = field(default_factory=list)
     requests: list = field(default_factory=list)
     received_at: list = field(default_factory=list)
     close_codes: list = field(default_factory=list)
@@ -42,6 +49,10 @@ async def observe_peer(answer):
 
     async def handler(socket):
         trace.credentials.append(socket.request.headers.get("X-Api-Key"))
+        trace.extensions.append((
+            socket.request.headers.get("Sec-WebSocket-Extensions"),
+            socket.response.headers.get("Sec-WebSocket-Extensions"),
+        ))
         try:
             async for frame in socket:
                 request = json.loads(frame)
@@ -53,7 +64,7 @@ async def observe_peer(answer):
         finally:
             trace.close_codes.append(socket.close_code)
 
-    async with moonraker(handler) as url:
+    async with moonraker(handler, compression="deflate") as url:
         yield url, trace
 
 
@@ -114,7 +125,7 @@ class ObserveCliTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(ids), count)
 
     def assert_events(self, output, *expected):
-        events = [json.loads(line) for line in output.splitlines()]
+        events = [json.loads(line, parse_float=Decimal) for line in output.splitlines()]
         self.assertEqual(len(events), len(expected), output)
         for event, fields in zip(events, expected):
             self.assertTrue(event["observed_at"].endswith("Z"), event)
@@ -128,6 +139,37 @@ class ObserveCliTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(err.startswith(b"klip: "), err)
         self.assertNotIn(SECRET.encode(), err)
         self.assertNotIn(b"Traceback", err)
+
+    async def test_all_direct_modes_decline_compression_with_deflate_enabled_peer(self):
+        negotiated = []
+
+        async def deflate_control(socket):
+            negotiated.append(socket.response.headers.get("Sec-WebSocket-Extensions"))
+
+        async with moonraker(deflate_control, compression="deflate") as url:
+            async with connect(url, compression="deflate"):
+                pass
+        self.assertEqual(len(negotiated), 1)
+        self.assertIn("permessage-deflate", negotiated[0])
+
+        for args, method, response, should_close in (
+            (("--observe",), STORE_RPC, {"gcode_store": []}, True),
+            (("--follow",), "server.websocket.id", {"websocket_id": 1}, True),
+            (("--interactive",), "server.websocket.id", {"websocket_id": 1}, False),
+            (("STATUS",), "printer.gcode.script", "ok", False),
+            (("--snapshot", "modes"), "printer.objects.query", {"status": {}}, False),
+        ):
+            with self.subTest(args=args):
+                async def answer(socket, request, number):
+                    await respond(socket, request, response)
+                    if should_close:
+                        await socket.close()
+
+                async with observe_peer(answer) as (url, trace):
+                    code, _, _ = await self.invoke("--url", url, *args)
+                self.assertEqual(code, 3 if should_close else 0)
+                self.assertEqual([request["method"] for request in trace.requests], [method])
+                self.assertEqual(trace.extensions, [(None, None)])
 
     async def test_rejects_mode_conflicts_and_show_text_without_observe_before_upgrade(self):
         connections = []
@@ -161,7 +203,13 @@ class ObserveCliTests(unittest.IsolatedAsyncioTestCase):
                 await notify(socket, f"live before first history {SECRET}")
                 await allow_baseline.wait()
                 await socket.send(
-                    '{"jsonrpc":"2.0","method":"notify_status_update","params":[{"extra":NaN},1.0]}'
+                    '{"jsonrpc":"2.0","method":"notify_status_update",'
+                    '"params":[{"extra":NaN,"extreme":1e9999999999999999999},1.0]}'
+                )
+                unmatched = request["id"] + 999
+                await socket.send(
+                    f'{{"jsonrpc":"2.0","id":{unmatched},"result":{{"gcode_store":['
+                    '{"type":"command","time":1e9999999999999999999,"message":"ignored"}]}}'
                 )
                 await history(socket, request, *baseline)
                 return
@@ -208,6 +256,49 @@ class ObserveCliTests(unittest.IsolatedAsyncioTestCase):
         self.assert_queries(trace, 1)
         self.assert_safe_stderr(err)
         self.assert_events(out, START, gap("transport_lost", "terminate"))
+
+    async def test_matched_history_uses_exact_numeric_identity_on_the_wire(self):
+        old = Decimal("1760000000.00000001")
+        new = Decimal("1760000000.00000002")
+        self.assertEqual(float(old), float(new))
+        windows = ((str(old),), (str(old) + "0", str(new)))
+
+        async def answer(socket, request, number):
+            rows = ",".join(
+                f'{{"type":"command","message":"identical script","time":{value}}}'
+                for value in windows[number - 1]
+            )
+            await raw_result(socket, request, f'{{"gcode_store":[{rows}]}}')
+            if number == len(windows):
+                await socket.close()
+
+        async with observe_peer(answer) as (url, trace):
+            code, out, err = await self.invoke("--url", url, "--observe", "--json")
+        self.assertEqual(code, 3)
+        self.assert_queries(trace, 2)
+        self.assert_safe_stderr(err)
+        self.assert_events(out, START, command(new), gap("transport_lost", "terminate"))
+
+    async def test_empty_baseline_followed_by_full_window_emits_retained_commands_without_guessed_gap(self):
+        async def answer(socket, request, number):
+            if number == 1:
+                await history(socket, request)
+                return
+            await history(socket, request, *(
+                row("private retained entry", index, "response" if index % 2 else "command")
+                for index in range(128)
+            ))
+            await socket.close()
+
+        async with observe_peer(answer) as (url, trace):
+            code, out, err = await self.invoke("--url", url, "--observe", "--json")
+        self.assertEqual(code, 3)
+        self.assert_queries(trace, 2)
+        self.assert_safe_stderr(err)
+        self.assert_events(
+            out, START, *(command(index, "first_retained") for index in range(0, 128, 2)),
+            gap("transport_lost", "terminate"),
+        )
 
     async def test_detectable_history_gaps_skip_boundary_rows_and_resume_observation(self):
         repeat = row("identical private command", 200)
@@ -317,9 +408,9 @@ class ObserveCliTests(unittest.IsolatedAsyncioTestCase):
                 self.assert_queries(trace, 1)
                 self.assert_safe_stderr(err)
                 self.assertIn(b"timed out", err)
-                self.assertNotIn(b"observation_start", out)
+                self.assert_events(out, gap("session_failed", "terminate"))
 
-    async def test_upgrade_and_rpc_rejections_do_not_start_observation_or_echo_peer_detail(self):
+    async def test_failed_upgrade_stays_stderr_only_and_rpc_rejection_emits_terminal_gap(self):
         def reject_upgrade(connection, request):
             return connection.respond(HTTPStatus.UNAUTHORIZED, SECRET)
 
@@ -337,13 +428,55 @@ class ObserveCliTests(unittest.IsolatedAsyncioTestCase):
                     await reject(socket, request, rpc_code, SECRET)
 
                 async with observe_peer(answer) as (url, trace):
-                    code, out, err = await self.invoke("--url", url, "--observe", "--json")
-                self.assertEqual((code, out), (expected_code, b""))
+                    code, out, err = await self.invoke(
+                        "--url", url, "--observe", "--json", env={"MOONRAKER_API_KEY": SECRET},
+                    )
+                self.assertEqual(code, expected_code)
                 self.assert_queries(trace, 1)
                 self.assert_safe_stderr(err)
+                self.assert_events(out, gap("session_failed", "terminate"))
+                if rpc_code == 403:
+                    self.assertEqual(err, b"klip: observation authorization rejected\n")
+                else:
+                    self.assertIn(b"503", err)
+
+    async def test_rpc_error_detail_is_bounded_ascii_on_stderr_with_credential_masking(self):
+        # Leave room for the complete mask, but only part of the original credential.
+        detail = "History unavailable\n\x1b[31m\u202e\x85".ljust(244, ".") + SECRET + " tail" * 100
+        for rpc_code, secret, message, display in (
+            (500, SECRET, detail, b"500"),
+            (10**300, SECRET, "History unavailable", b"out-of-range"),
+            (987123456, "987123456", "History unavailable", b"[redacted]"),
+        ):
+            with self.subTest(display=display):
+                async def answer(socket, request, number):
+                    await reject(socket, request, rpc_code, message)
+
+                async with observe_peer(answer) as (url, trace):
+                    code, out, err = await self.invoke(
+                        "--url", url, "--observe", "--json", env={"MOONRAKER_API_KEY": secret},
+                    )
+                self.assertEqual(code, 3)
+                self.assert_queries(trace, 1)
+                self.assert_events(out, gap("session_failed", "terminate"))
+                self.assert_safe_stderr(err)
+                self.assertEqual(err.count(b"\n"), 1)
+                self.assertTrue(all(32 <= byte <= 126 for byte in err[:-1]))
+                self.assertIn(b"Moonraker observation RPC " + display + b": ", err)
+                self.assertIn(b"History unavailable", err)
+                self.assertNotIn(secret.encode(), err)
+                self.assertLess(len(err), 512)
+                if rpc_code == 500:
+                    for fragment in (rb"\n", rb"\u001b", rb"\u202e", rb"\u0085", b"[redacted]", b"..."):
+                        self.assertIn(fragment, err)
+                    self.assertNotIn(b"observer-test", err)
+                    self.assertNotIn(b"tail", err)
 
     async def test_invalid_or_oversized_input_terminates_without_using_untrusted_text(self):
-        for variant in ("bad-shape", "too-many-rows", "invalid-row", "invalid-broadcast", "oversized-frame"):
+        for variant in (
+            "bad-shape", "too-many-rows", "invalid-row", "invalid-broadcast", "oversized-frame",
+            "matched-extreme-exponent", "matched-duplicate-member", "malformed-json",
+        ):
             with self.subTest(variant=variant):
                 async def answer(socket, request, number):
                     if variant == "bad-shape":
@@ -355,8 +488,16 @@ class ObserveCliTests(unittest.IsolatedAsyncioTestCase):
                     elif variant == "invalid-broadcast":
                         await socket.send(json.dumps({"jsonrpc": "2.0", "method": "notify_gcode_response",
                                                       "params": [SECRET, "extra"]}))
-                    else:
+                    elif variant == "oversized-frame":
                         await socket.send(SECRET + "." * (2**20))
+                    elif variant == "matched-extreme-exponent":
+                        await raw_result(socket, request, '{"gcode_store":['
+                                         '{"type":"command","time":1e9999999999999999999,"message":"hidden"}]}')
+                    elif variant == "matched-duplicate-member":
+                        await raw_result(socket, request, '{"gcode_store":['
+                                         '{"type":"command","time":1,"message":"hidden","message":"duplicate"}]}')
+                    else:
+                        await socket.send(f'{{"jsonrpc":"2.0","id":{request["id"]},"result":[')
 
                 async with observe_peer(answer) as (url, trace):
                     code, out, err = await self.invoke("--url", url, "--observe", "--show-text", "--json")
@@ -366,7 +507,22 @@ class ObserveCliTests(unittest.IsolatedAsyncioTestCase):
                 if variant == "oversized-frame":
                     self.assert_events(out, gap("transport_lost", "terminate"))
                 else:
-                    self.assertEqual(out, b"")
+                    self.assert_events(out, gap("session_failed", "terminate"))
+
+    async def test_fatal_history_failure_preserves_earlier_live_event_then_marks_termination(self):
+        async def answer(socket, request, number):
+            if number == 1:
+                await history(socket, request)
+                await notify(socket, SECRET)
+                return
+            await respond(socket, request, {"gcode_store": SECRET})
+
+        async with observe_peer(answer) as (url, trace):
+            code, out, err = await self.invoke("--url", url, "--observe", "--json")
+        self.assertEqual(code, 3)
+        self.assert_queries(trace, 2)
+        self.assert_safe_stderr(err)
+        self.assert_events(out, START, RESPONSE, gap("session_failed", "terminate"))
 
     async def test_closed_stdout_exits_with_output_failure_and_closes_socket(self):
         async def answer(socket, request, number):
@@ -437,10 +593,10 @@ START = {
 RESPONSE = {"type": "response_observed", "source": "moonraker.notify_gcode_response"}
 
 
-def command(server_time):
+def command(server_time, continuity="inferred"):
     return {
         "type": "command_observed", "source": "moonraker.gcode_store",
-        "server_time": server_time, "continuity": "inferred",
+        "server_time": server_time, "continuity": continuity,
     }
 
 

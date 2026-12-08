@@ -189,9 +189,13 @@ class Observation:
             self._start(stamp)
             self._emit("response_observed", stamp, _RESPONSE, "response [live]", text=text)
 
-    def transport_lost(self) -> None:
-        if not self._ended:
-            self._ended = True
-            self._previous = None
-            self._gap(_now(), "transport_lost", "terminate",
-                      "transport gap: connection lost, session ended")
+    def terminate(self, *, transport_lost: bool = False) -> None:
+        if self._ended:
+            return
+        self._ended = True
+        self._previous = None
+        if transport_lost:
+            reason, label = "transport_lost", "transport gap: connection lost, session ended"
+        else:
+            reason, label = "session_failed", "observation gap: session failed"
+        self._gap(_now(), reason, "terminate", label)
