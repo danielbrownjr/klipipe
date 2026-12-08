@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import itertools
 import json
+import math
 import os
 import shutil
 import signal
@@ -11,13 +12,15 @@ from importlib.metadata import version
 
 from .client import Moonraker
 from .config import auth_headers, endpoint, is_cleartext_remote, positive_timeout
-from .errors import ClientError, RpcError
+from .errors import ClientError, RpcError, TransportClosed
+from .observation import HISTORY_LIMIT, POLL_INTERVAL, Observation
 from .snapshot import FIELDS, PRESET, capture_modes, compare, read_snapshot
 from .streams import DIAGNOSTIC_DRAIN_TIMEOUT, INTERRUPT_DRAIN_TIMEOUT, StreamWriter
 from .terminal import columns, compact_authority, connection_label, mobile_layout, styled, supports_color
 
 PROBE_TIMEOUT = 5.0
 SNAPSHOT_TIMEOUT = 5.0
+OBSERVATION_TIMEOUT = 5.0
 SNAPSHOT_RPC_MESSAGE_CHARS = 256
 FALLBACK_MESSAGE_CHARS = 1024
 
@@ -219,6 +222,7 @@ def parser(argv: list[str]) -> argparse.ArgumentParser:
         '  klip < script.gcode\n'
         '  klip --interactive\n'
         '  klip --json --follow\n'
+        '  klip --observe --show-text\n'
         '  klip --snapshot modes > before.json\n'
         '  klip --compare before.json after.json'
     )
@@ -253,13 +257,15 @@ def parser(argv: list[str]) -> argparse.ArgumentParser:
                        help=help_text("send one command per input line", "send input lines"))
     modes.add_argument("--follow", action="store_true",
                        help=help_text("stream live console broadcasts", "watch broadcasts"))
+    modes.add_argument("--observe", action="store_true",
+                       help=help_text("observe command history and live responses (best effort)", "observe history"))
     modes.add_argument("--snapshot", choices=(PRESET,), metavar="PRESET",
                        help=help_text("capture read-only state (preset: modes)", "capture modes"))
     modes.add_argument("--compare", nargs=2, metavar=("BEFORE", "AFTER"),
                        help=help_text("compare two snapshots offline", "compare snapshots"))
     duration = help_text("SECONDS", "SEC")
     session_options.add_argument("--timeout", type=positive_timeout, metavar=duration,
-                                 help=help_text("RPC deadline (snapshot: 5 seconds, G-code: none)", "RPC deadline"))
+                                 help=help_text("RPC deadline (observation and snapshot: 5 seconds, G-code: none)", "RPC deadline"))
 
     connection = command.add_argument_group("Connection")
     connection.add_argument("--host", help=help_text("Moonraker hostname or IP (default: 127.0.0.1)",
@@ -274,6 +280,8 @@ def parser(argv: list[str]) -> argparse.ArgumentParser:
 
     output = command.add_argument_group("Output")
     output.add_argument("--json", action="store_true", help="emit JSON Lines events")
+    output.add_argument("--show-text", action="store_true",
+                        help=help_text("include potentially sensitive text with --observe", "show observed text"))
     output.add_argument("--mobile", action="store_true", help=argparse.SUPPRESS)
     return command
 
@@ -341,10 +349,57 @@ async def capture_snapshot(client: Moonraker, output: Output, timeout: float) ->
     return 0
 
 
+async def poll_history(client: Moonraker, observer: Observation, timeout: float) -> None:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time()
+    for request_id in itertools.count(1):
+        await asyncio.sleep(max(0.0, deadline - loop.time()))
+        sent_at = loop.time()
+        await client.call(
+            request_id, "server.gcode_store", {"count": HISTORY_LIMIT}, timeout,
+            on_result=observer.history,
+        )
+        # Start the next cadence from the real send attempt. A late wakeup or
+        # slow reply doesn't leave past ticks to be sent in a burst.
+        elapsed = loop.time() - sent_at
+        ticks = math.floor(elapsed / POLL_INTERVAL) + 1
+        deadline = sent_at + ticks * POLL_INTERVAL
+
+
+async def observe(client: Moonraker, output: Output, observer: Observation, timeout: float) -> int:
+    polling = asyncio.create_task(poll_history(client, observer, timeout))
+    try:
+        await asyncio.wait(
+            (client.reader, polling, output.stdout.failed), return_when=asyncio.FIRST_COMPLETED,
+        )
+        if output.failure is not None:
+            raise output.failure
+        if client.reader.done():
+            return client.reader.result()
+        return polling.result()
+    except TransportClosed:
+        observer.transport_lost()
+        raise
+    except RpcError as exc:
+        if exc.unauthorized:
+            raise ClientError("observation authorization rejected", exit_code=4) from None
+        raise ClientError("Moonraker rejected the observation history query") from None
+    finally:
+        polling.cancel()
+        await asyncio.gather(polling, return_exceptions=True)
+
+
 async def session(args, url: str, headers: dict[str, str], output: Output, script: str) -> int:
     ids = itertools.count(1)
+    observer = None
     on_console = None if args.snapshot else output.console
-    async with Moonraker(url, headers, args.connect_timeout, on_console) as client:
+    if args.observe:
+        observer = Observation(output.write, output.secret, as_json=args.json, show_text=args.show_text)
+        on_console = observer.response
+    async with Moonraker(url, headers, args.connect_timeout, on_console, exact_floats=args.observe) as client:
+        if observer is not None:
+            timeout = args.timeout if args.timeout is not None else OBSERVATION_TIMEOUT
+            return await observe(client, output, observer, timeout)
         if args.snapshot:
             timeout = args.timeout if args.timeout is not None else SNAPSHOT_TIMEOUT
             return await capture_snapshot(client, output, timeout)
@@ -466,6 +521,10 @@ def main() -> int:
     argv = sys.argv[1:]
     command = parser(argv)
     args = command.parse_args(argv)
+    if args.show_text and not args.observe:
+        command.error("--show-text requires --observe")
+    if args.observe and args.gcode:
+        command.error("G-code arguments cannot be combined with --observe")
     if args.gcode and (args.follow or args.interactive):
         command.error("G-code arguments cannot be combined with --follow or --interactive")
     if args.snapshot or args.compare:
@@ -488,7 +547,7 @@ def main() -> int:
         warn_cleartext = bool(secret) and is_cleartext_remote(url)
         if warn_cleartext and not args.allow_insecure_auth:
             command.error("use wss:// for credentials, or explicitly pass --allow-insecure-auth")
-        if args.snapshot:
+        if args.snapshot or args.observe:
             return asyncio.run(run(args, url, headers, secret, "", warn_cleartext))
 
         script = args.gcode[0] if args.gcode else ""

@@ -30,6 +30,14 @@ For an exact change in either factor, comparison adds a rounding annotation when
 
 The output describes the four sampled values. It does not attribute a change to a macro, report transient transitions, infer per-line success, or determine machine safety. The caller controls the timing and supplies separate provenance if sharing the files.
 
+## Cross-client observation
+
+`--observe` shares the authenticated primary WebSocket and one-pending-RPC transport. Its only requests are `server.gcode_store` with `count: 128`. The first query also tests access. The session uses a monotonic one-second cadence with a finite query deadline, removes missed ticks from the schedule, and ends on timeout instead of submitting another query. Notification handling remains active during each read. The receive loop hands matched history results and live response notifications to the observer synchronously in receive order. Ordinary console modes retain their existing response handling.
+
+`observation.py` validates at most 128 ordered entries and compares both command and response records in two windows. Equality includes type, exact numeric server recording time and text. A unique positive overlap allows an inferred suffix. An ambiguous or missing overlap emits a discontinuity and establishes a new baseline. Unchanged windows produce no repeated rows. Cached response entries can anchor the overlap but only live notifications produce response events. A terminal transport gap ends the session. An operator reconnect starts from a clean baseline even if history survived the disconnect.
+
+The WebSocket's 1 MiB message limit and the byte-bounded output queues apply unchanged. Each poll retains the previous and current windows only. Redacted text is bounded and escaped before it reaches stdout, while metadata mode omits bodies. Observer events have a dedicated JSON Lines schema with local UTC receipt times and labeled sources. No field supplies attribution, correlation or a script outcome. The history and live response channels have different coverage and ordering guarantees. [Usage and limitations](OBSERVATION.md) · [Moonraker store API](https://moonraker.readthedocs.io/en/latest/external_api/server/#request-cached-gcode-responses)
+
 ## Outcome model
 
 - **Completed.** Moonraker returned `"ok"` with the matching ID. Klipper can report an unknown command as a broadcast and execute later lines. Error-formatted console text is also independent of RPC failure. Physical motion, scheduled work, and machine state have their own lifecycles.

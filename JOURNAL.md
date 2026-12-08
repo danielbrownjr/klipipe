@@ -594,3 +594,31 @@ Before push, remote main is still `ccbdb241`, the remote implementation branch i
 ## 2026-12-06T19:54:39Z — Verify draft handoff and close the remediation phase
 
 GitHub returned the intended body of draft PR #16 byte for byte. At readback the draft and remote feature branch agreed at `df9fc14a9319d44d2e508e82b089006bf5260a81`, the commits carried only their explicit messages, and issues #4, #5 and #6 were open. Repository visibility remained public, main and both historical proposal references stayed unchanged, and the GitHub Actions run inventory still contained six runs. The exact qualified product revision is `1fae8ab9044f2314364184a87112ff0fe78dc200`. This journal-only receipt records the verification. Hosted qualification, human usability acceptance, and promotion remain with the owners.
+
+
+## 2026-12-08T21:44:44Z — Open owner-approved cross-client observation implementation
+
+Local and remote main and the peeled v0.2.0 tag match `75aa51afe4e140df8cb73b9b92bb16635abaf67f`. Issue #7 is open and the feature branch is new. Existing main worktree modifications remain in place. The clean local discovery branch at `adfced2f3e6f66ca17a9ac3022a5b56184315763` contains the completed work from the duplicated assignment. Its report checksum matches the existing Drive copy. All four canonical references resolved. Use the discovery evidence and fixtures without rewriting that history.
+
+The owner approved a separate best-effort observer with metadata-only default, explicit text, one 128-row read per second, independent live responses, and manual reconnection. Upstream command rows can be incomplete and do not identify callers or prove execution. First inspect the current transport, then implement ordered inference and output while qualifying isolated upstream prerequisites in parallel.
+
+
+## 2026-12-08T21:47:22Z — Select the observer transport and ordering boundary
+
+The existing primary WebSocket already multiplexes one RPC and unsolicited console text. Scheduling history emission after the awaiting coroutine resumes could reorder a reply behind a later console frame already buffered by the reader. Use an observation-only synchronous callback at the matched reply in the existing receive loop. Keep exact decimal decoding optional so normal console and Afterimage handling retain their current decoding behavior.
+
+The first valid live response or successful history reply starts the output stream, and the first history reply seeds an independent baseline. No startup history is replayed. The first live response needs no pre-baseline queue or reordering. Close or frame-limit failure on an established connection attempts a terminal gap. Protocol or query errors diagnose and exit without claiming an overlap gap. Keep one poll task and schedule the next monotonic tick from the actual send attempt, skipping elapsed ticks to avoid tight catch-up sends. The existing timeout flag may set a positive finite query deadline, with five seconds by default.
+
+
+## 2026-12-08T21:50:10Z — Verify the initial observer and released behavior
+
+The installed provisional wheel displays version 0.3.0 and lists the two public observer options. The full released regression suite passed 122 tests in 41.984 seconds against that preview. The first observer loopback run passed ten of eleven cases, including receive-order interleaving, authorization and timeout handling, and signal response under a blocked pipe. A flag-key mismatch in the preview text truncation event was identified. Standardize on `text_truncated` and re-run the focused tests against fresh installed code.
+
+The observer's two-window state machine uses command and response rows for overlap, emits suffix rows only for an unambiguous positive match, and leaves a filled baseline unmapped across ambiguous or missing boundaries. The report will retain the existing discovery counterexamples. Next complete validation and the real product qualification probes before building the exact candidate artifacts.
+
+
+## 2026-12-08T21:53:24Z — Freeze the candidate and record preview setbacks
+
+The updated installed preview passed 28 focused checks in 15.618 seconds. Further mock runs confirmed both history deadlines, signal exit with a full pipe, and clean delivery of queued observations after a peer close. Text masking now scans the original credential matches and emits only complete visible pieces within the excerpt budget, rather than allocating a redacted copy of an entire frame. Its large repeated-secret control and all 18 state tests passed.
+
+The stable-pair preview recovered all 72 eligible command observations across three phases below the lag target. A fixture expected a raw newline in a text event and timed out on Klipipe's intentionally visible escape. Correcting the fixture preserved the full-multiline assertion, and the next preview passed the stable scenarios. Use only the exact candidate runs for final metrics. The disposable runner retains the original isolation guard and supports both pinned and stable upstream modes.

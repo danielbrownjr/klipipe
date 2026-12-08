@@ -12,6 +12,15 @@ tests/integration/run-upstream.sh HEAD
 
 The launcher installs the requested Git revision into a disposable workspace using the version-pinned manifests in `tests/integration/`. It checks isolation before starting the software MCU and asserts console ordering, long operation deadlines, authorization, backend loss, partial script effects, and simulated shutdown behavior. A 4,096-marker burst must arrive in order before the terminal JSON result through both a pipe and a regular file. A passive peer independently confirms the marker count. For the Sprint 2 baseline use `tests/integration/run-upstream.sh --baseline d0249ec`. To reuse existing disposable source checkouts, set `KLIPIPE_KLIPPER_SOURCE` and `KLIPIPE_MOONRAKER_SOURCE`. The launcher still verifies the selected upstream commits. The manual procedure below reproduces the timing experiments.
 
+## Qualify observation
+
+```bash
+tests/integration/run-upstream.sh --observe HEAD
+tests/integration/run-upstream.sh --observe-stable HEAD
+```
+
+The observer probe is read-only and uses a relay on the private loopback interface to measure application JSON bytes and timing. Separate clients make controlled submissions to the software MCU. The pinned pair matches the existing fixture. The named stable pair uses Moonraker v0.11.0 and Klipper v0.14.0. Both paths verify the selected commits and install the supplied Klipipe Git revision from source. The probe checks the one-second, 128-row contract across several phases, an idle control, slow replies and history rollover. The logs report measured lag, overhead, and restart outcomes.
+
 ## Prepare the workspace
 
 Use a merged-`/usr` Linux installation with Git, rootless Bubblewrap, iproute2, GCC, make, libffi development headers, and uv. Klipper's build uses the system `/usr/bin/gcc` and `/usr/bin/python3`. Both must resolve to executables under `/usr`. The committed launcher checks both commands within Bubblewrap before it prepares the bench. If either command resolves through `/etc/alternatives`, the launcher creates only the needed alias in the private filesystem and points it at the resolved executable in read-only `/usr`. Host alternatives configuration remains outside the sandbox.

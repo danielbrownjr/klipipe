@@ -1,6 +1,12 @@
 # Changelog
 
-## v0.2.0 beta (unreleased)
+## v0.3.0 beta (unreleased)
+
+- Add the opt-in, read-only `--observe` session for inferred command-history records and separate live responses.
+- Keep payloads private by default and offer bounded, escaped text through `--show-text`.
+- Provide a distinct versioned JSON Lines schema and mark detectable history discontinuities.
+
+## v0.2.0 beta
 
 - Capture four Klipper G-code mode and override fields with the read-only Afterimage `modes` preset.
 - Compare portable snapshots offline with distinct equal, changed, and incomplete outcomes.

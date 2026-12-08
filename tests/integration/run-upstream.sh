@@ -2,14 +2,18 @@
 set -euo pipefail
 
 if [[ "${1:-}" == "--help" ]]; then
-    printf '%s\n' 'Usage: tests/integration/run-upstream.sh [--baseline | --afterimage] [GIT_REVISION]' \
+    printf '%s\n' 'Usage: tests/integration/run-upstream.sh [--baseline | --afterimage | --observe | --observe-stable] [GIT_REVISION]' \
         'Runs pinned upstream processes with a private software MCU on Linux x86-64.' \
         '--baseline accepts the missing JSON dispatch field from Sprint 2.' \
-        '--afterimage checks leaked and restored macro state with portable snapshots.'
+        '--afterimage checks leaked and restored macro state with portable snapshots.' \
+        '--observe qualifies the installed observation CLI against pinned upstream.' \
+        '--observe-stable uses Moonraker v0.11.0 and Klipper v0.14.0.'
     exit 0
 fi
 probe=upstream_probe.py
 probe_args=(0)
+klipper=f7e0207c4e82c1961476874aad070b1dfc76667e
+moonraker=73e8d797660c157ba5740820bef4238c5537e731
 case "${1:-}" in
     --baseline)
         probe_args=(1)
@@ -17,6 +21,15 @@ case "${1:-}" in
         ;;
     --afterimage)
         probe=afterimage_probe.py
+        probe_args=()
+        shift
+        ;;
+    --observe|--observe-stable)
+        if [[ "$1" == --observe-stable ]]; then
+            klipper=c9559fa04ec6b11fb1a9a1610903546319fcf310
+            moonraker=985c1d0bbeb90bc057d34a232c9dc3b05e0c6c8d
+        fi
+        probe=observe_probe.py
         probe_args=()
         shift
         ;;
@@ -58,8 +71,6 @@ done
 suite=$(cd "$(dirname "$0")" && pwd)
 project=$(git -C "$suite" rev-parse --show-toplevel)
 revision=$(git -C "$project" rev-parse --verify --end-of-options "${1:-HEAD}^{commit}")
-klipper=f7e0207c4e82c1961476874aad070b1dfc76667e
-moonraker=73e8d797660c157ba5740820bef4238c5537e731
 
 host_namespaces=()
 for namespace in net pid mnt user; do
@@ -90,7 +101,7 @@ checkout "$bench/moonraker" "${KLIPIPE_MOONRAKER_SOURCE:-https://github.com/Arks
 mkdir "$bench/cli-src" "$bench/home"
 git -C "$project" archive "$revision" | tar -x -C "$bench/cli-src"
 cp "$suite/upstream_probe.py" "$bench/"
-if [[ "$probe" == afterimage_probe.py ]]; then
+if [[ "$probe" != upstream_probe.py ]]; then
     cp "$suite/$probe" "$bench/"
 fi
 uv python install 3.12.16 --no-bin

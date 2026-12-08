@@ -1,6 +1,6 @@
 # Klipipe
 
-`klip` is a Unix CLI for the Klipper G-code console through Moonraker. It supports shell pipelines, scripts, an interactive console, and live console monitoring. The provisional v0.2.0 adds Afterimage for read-only state capture and offline comparison.
+`klip` is a Unix CLI for the Klipper G-code console through Moonraker. It supports shell pipelines, scripts, an interactive console, and live console monitoring. Afterimage captures settings for offline comparison. The provisional v0.3.0 adds best-effort cross-client observation.
 
 ## Install
 
@@ -24,7 +24,7 @@ klip --version
 klip --help
 ```
 
-To install the published v0.1.1 beta, download its wheel or source distribution and pass the file to the installer in place of `.`. The workflow below uses the provisional v0.2.0 checkout. [Published v0.1.1 beta](https://github.com/danielbrownjr/klipipe/releases/tag/v0.1.1)
+To install the published v0.2.0 beta, download its wheel or source distribution and pass the file to the installer in place of `.`. Observation is available from the provisional v0.3.0 checkout. [Published v0.2.0 beta](https://github.com/danielbrownjr/klipipe/releases/tag/v0.2.0)
 
 ## Use
 
@@ -47,6 +47,17 @@ In one-shot mode, pass one quoted UTF-8 argument containing the entire script. U
 Interactive mode validates and submits one non-blank UTF-8 line at a time. An invalid line stops the session and leaves later lines unsent. Earlier lines can already have run. A terminal session continues after an ordinary command error and retains exit status 5 if it then ends normally. Redirected interactive input stops on the first error. At an empty prompt, Ctrl-D exits. Ctrl-C closes the local connection in either persistent mode.
 
 `--connect-timeout` bounds the upgrade and defaults to five seconds. The initial authorization probe in follow and interactive modes has its own five-second deadline. G-code requests wait for a result by default, including long-running commands. Use `--timeout SECONDS` to bound a script's RPC, including its send. A timeout, lost reply, or interrupt can leave G-code running on the server. The client sends each request at most once.
+
+### Cross-client observation
+
+```bash
+klip --observe
+klip --observe --show-text
+klip --observe --json
+klip --observe --show-text --json
+```
+
+Use observation to look for newly retained script submissions alongside independent live responses. The default shows activity and timestamps with no message bodies. Text can reveal other clients' filenames, macro arguments, or private strings. Observation uses one read-only query per second for up to 128 command and response records, with no startup replay. It cannot provide a complete audit trail or prove command execution. Restart the command to reconnect with a fresh baseline. [Observation guide and JSON Lines schema](docs/OBSERVATION.md)
 
 ### Afterimage
 

@@ -7,6 +7,10 @@ class ClientError(Exception):
         self.may_have_sent = may_have_sent
 
 
+class TransportClosed(ClientError):
+    """An established WebSocket is no longer available."""
+
+
 class OutputError(ClientError):
     """The local stdout stream is unavailable."""
 
