@@ -794,3 +794,13 @@ The 3.14.4 sdist passed the full suite, 203/203 in 108.496 s. The simultaneous 3
 ## 2026-12-09T00:32:09Z — Close the WP4 qualification checkpoint
 
 The exact serial wheel retry passed 203/203 in 92.109 s, matching the sdist's 203/203 in 108.496 s. The earlier interrupted wheel run remains recorded separately. Drive readback verified the 6,459-byte report and SHA-256 `00a2d35603851211e4123e3da266e86996d4f71425129ffbf91fd95eec7b73f8`. The v0.4.0 artifacts are provisional and unpublished. WP4 requires independent editor review and hosted/native platform gates. Next investigate read-only completion separately, without modifying its product implementation.
+
+
+## 2026-12-09T04:44:24Z — Open foundation remediation
+
+Verified local and GitHub heads for main, PRs #17–21, the stacked bases, and the seven existing hosted runs. Main retains its pre-existing ignore edit and untracked archives. WP1 and WP6 are outside this change. The four current canonical notes were available. Retrieved the consolidated review, WP2–WP5 individual reviews and review journal. The review ZIP SHA-256 is db9c719e3e0747db99a258f1b3c851e68d2855acc2adf998c1c425b10ce3cba9 and all 46 payloads match the manifest. The original WP5 objects exist locally in their reported parent order. WP2 and WP3 paths are being prepared separately, with integration into WP4 in stack order. The parser has an independent model and PTY acceptance path. The writer work will retain its byte and batch bounds and avoid redrawing for individual broadcasts.
+
+
+## 2026-12-09T04:51:32Z — Integrate provenance and safe terminal output
+
+WP2 f2b06fd left production unchanged. Exact installed suites passed 173/173 for wheel on 3.10.22 and sdist on 3.14.4. WP3 75be327d incorporates WP2 and passed 189/189 on both rows. WP4 incorporates those heads and parser 902e274. A shell test initially mistook Bash readline character mode for Klipipe's termios. With only Bash's line editor disabled, native Bash job control on a Linux PTY verified Ctrl-Z, cooked background mode, no writes to the shell prompt, foreground redraw, ordered broadcasts, and one explicit submission with the original draft cursor. The prior pause probe reproduced the editor's short-output loss while canonical survived in the exact original WP4 wheel. WP5's original bundle independently verifies in a disposable repository. A maintainer rerun of both original software-MCU pairs observed the documented catalog and authorization behavior without a script RPC. Formal independent repetition is still pending.

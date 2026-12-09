@@ -25,24 +25,44 @@ line limit is 16 KiB UTF-8. An over-limit draft needs an edit, clear or
 history selection before Enter can submit it. Single-line printable
 bracketed pastes are accepted as drafts. Multiline and over-limit
 bracketed pastes are refused without changing the existing draft.
+This protection requires support for bracketed paste in the terminal.
+Klipipe enables it at startup, on editor redraw and after foreground
+resume. A terminal that sends unframed input can deliver pasted newlines
+as ordinary Enter keystrokes. Paste a single line on such terminals.
 
 When any stream is redirected, the streams are attached to different
-terminals, machine-readable output is requested, or terminfo is unavailable,
+terminals, JSON or `--raw-console` is requested, or terminfo is unavailable,
 the canonical input path remains in use. It preserves shell pipelines,
 existing UTF-8 line behavior, and the terminal's configured editing keys.
 Live peer responses still arrive while a script is in flight.
 
-The editor retains logical input separately from the output terminal. It
-does not interpret peer content as key input. Unrecognized terminal reply
-sequences on stdin do not edit or submit the draft. Console stdout remains
-raw except for established credential masking. Malicious peer output can
-still affect how a terminal emulator renders it, so trust the console
-sources on a shared terminal. Redirected streams remain suitable for
-recording or parsing. Klipipe orders redraw controls on the stderr
-descriptor with console writes on stdout when both target the same tty.
-Keyboard handling and tracked terminal attributes are restored on normal
-and handled signal exits. A killed process or an unavailable output tty
-can prevent display cleanup.
+The editor keeps its draft independent of display output. Genuine terminal
+replies on stdin do not edit or submit it. A recovery key cancels an
+unfinished escape sequence. If a draft was present, the editor shows a
+warning and waits for a new edit before accepting Enter. Ctrl-D can still
+exit from an empty draft. Oversized control strings are discarded within
+bounded state without inserting their tail.
+
+By default, human terminal console text retains printable characters and
+LF line breaks and escapes terminal and formatting controls. Credential
+masking happens first. Redirected and JSON output retain their previous
+representation. `--raw-console` relaxes terminal protection and selects
+canonical input. [Terminal output boundaries](TERMINAL-DIAGNOSTICS.md)
+
+On a job-control shell, Ctrl-Z restores terminal input attributes and
+attempts to disable bracketed paste before stopping Klipipe. The process
+reapplies editing mode once the shell gives it foreground ownership.
+`fg` restores the pending draft, cursor and history. A backgrounded job
+does not read input or start new terminal writes while it awaits foreground
+ownership. Output queued before or during the pause remains ordered and
+subject to the existing buffer limit. An in-progress kernel write, an
+unavailable terminal or SIGKILL can prevent display cleanup.
+
+Klipipe orders redraw controls on stderr with console writes on stdout
+when both target the same tty. It coalesces dirty prompts during bursts
+and defers drawing while the queue is backed up. The queue byte and batch
+limits and normal termination policies still apply. Output failure can
+end the session with exit 1 and a diagnostic where stderr is writable.
 
 Each explicit submission produces at most one client request. A lost
 reply or an interrupted session can leave execution undetermined.

@@ -37,7 +37,7 @@ INTERRUPTION = b"klip: interrupted with a request in flight (execution outcome u
 ACQUIRE_TTY = (
     "import fcntl, os, sys, termios; "
     "fcntl.ioctl(0, termios.TIOCSCTTY, 0); "
-    "os.execvp('klip', ['klip', *sys.argv[1:]])"
+    "os.execvp(sys.argv[1], sys.argv[1:])"
 )
 
 
@@ -144,7 +144,7 @@ async def communicate_terminal(process, master):
 
 @asynccontextmanager
 async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty", env=None, echo=False,
-                   inspect_state=None):
+                   inspect_state=None, program="klip"):
     environment = os.environ.copy()
     for key in ("MOONRAKER_API_KEY", "MOONRAKER_ACCESS_TOKEN", "NO_COLOR",
                 "PYTHONPATH", "COLUMNS", "LINES"):
@@ -173,7 +173,7 @@ async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty"
                 inspection_fd = os.dup(slave)
                 inspect_state.update(fd=inspection_fd, initial_modes=termios.tcgetattr(inspection_fd))
             process = await asyncio.create_subprocess_exec(
-                sys.executable, "-c", ACQUIRE_TTY, *args,
+                sys.executable, "-c", ACQUIRE_TTY, program, *args,
                 stdin=slave, stdout=slave if stdout == "tty" else stdout,
                 stderr=slave if stderr == "tty" else stderr,
                 start_new_session=True, env=environment,

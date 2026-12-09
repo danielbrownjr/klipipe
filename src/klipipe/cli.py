@@ -198,30 +198,40 @@ class InteractiveInput:
         self.buffer = b""
         self.eof = False
 
-    async def _read(self, client: Moonraker, output: Output) -> bytes:
+    async def _read(self, client: Moonraker, output: Output, input_allowed=None) -> bytes:
         loop = asyncio.get_running_loop()
-        ready = loop.create_future()
+        while True:
+            waiting_for_foreground = input_allowed is not None and not input_allowed.is_set()
+            if waiting_for_foreground:
+                ready = loop.create_task(input_allowed.wait())
+            else:
+                ready = loop.create_future()
 
-        def stdin_ready():
-            loop.remove_reader(self.fd)
-            ready.set_result(None)
+                def stdin_ready():
+                    loop.remove_reader(self.fd)
+                    if not ready.done():
+                        ready.set_result(None)
 
-        try:
-            loop.add_reader(self.fd, stdin_ready)
-        except PermissionError:
-            # Selectors such as epoll don't accept regular files.
-            return os.read(self.fd, 4096)
-        try:
-            await asyncio.wait(
-                (ready, client.reader, output.stdout.failed), return_when=asyncio.FIRST_COMPLETED,
-            )
+                try:
+                    loop.add_reader(self.fd, stdin_ready)
+                except PermissionError:
+                    # Selectors such as epoll don't accept regular files.
+                    return os.read(self.fd, 4096)
+            try:
+                await asyncio.wait(
+                    (ready, client.reader, output.stdout.failed), return_when=asyncio.FIRST_COMPLETED,
+                )
+            finally:
+                if waiting_for_foreground:
+                    ready.cancel()
+                else:
+                    loop.remove_reader(self.fd)
             if output.failure is not None:
                 raise output.failure
             if client.reader.done():
                 client.reader.result()
-            return os.read(self.fd, 4096)
-        finally:
-            loop.remove_reader(self.fd)
+            if not waiting_for_foreground and (input_allowed is None or input_allowed.is_set()):
+                return os.read(self.fd, 4096)
 
     async def line(self, client: Moonraker, output: Output) -> str | None:
         if output.failure is not None:
@@ -244,6 +254,8 @@ class EditedInput(InteractiveInput):
         super().__init__()
         self.screen = screen
         self.editor = LineEditor()
+        self.input_allowed = asyncio.Event()
+        self.input_allowed.set()
         # Preserve the order of valid complete lines and malformed later bytes
         # even when the terminal delivers both in one read.
         self.decoder = codecs.getincrementaldecoder("utf-8")(errors="surrogateescape")
@@ -255,7 +267,7 @@ class EditedInput(InteractiveInput):
         try:
             while True:
                 if not self.keys:
-                    chunk = await self._read(client, output)
+                    chunk = await self._read(client, output, self.input_allowed)
                     self.keys = self.decoder.decode(chunk, final=not chunk)
                     if not chunk and not self.keys:
                         return None
@@ -577,23 +589,86 @@ async def edit_session(client, output, ids, timeout):
     source = EditedInput(screen)
     loop = asyncio.get_running_loop()
     target = None
+    restore_paste = False
     try:
-        with character_input(source.fd):
+        with character_input(source.fd) as mode:
+            running = loop.create_task(
+                interactive_commands(client, output, ids, timeout, source, True, False),
+            )
+            suspension = None
+            job_error = None
+
+            def activate():
+                mode.enable()
+                screen.resume()
+                output.stdout.pause_terminal(False)
+                source.input_allowed.set()
+
+            def fail_job_control(error):
+                nonlocal job_error
+                job_error = error
+                running.cancel()
+
+            async def suspend():
+                try:
+                    source.input_allowed.clear()
+                    off = screen.suspend() if mode.foreground() else None
+                    mode.restore()
+                    if off is not None:
+                        await output.stdout.drain(
+                            off, idle=INTERRUPT_DRAIN_TIMEOUT, maximum=INTERRUPT_DRAIN_TIMEOUT,
+                            fail_on_timeout=False,
+                        )
+                    output.stdout.pause_terminal(True)
+                    # Stop only this process. SIGSTOP also works for a foreground
+                    # session whose process group would ignore default SIGTSTP.
+                    os.kill(os.getpid(), signal.SIGSTOP)
+                    while not mode.foreground():
+                        await asyncio.sleep(0.1)
+                    activate()
+                except OSError as error:
+                    fail_job_control(error)
+
+            def stop_request():
+                nonlocal suspension
+                if suspension is None or suspension.done():
+                    suspension = loop.create_task(suspend())
+
+            def continued():
+                if (suspension is None or suspension.done()) and mode.foreground():
+                    try:
+                        activate()
+                    except OSError as error:
+                        fail_job_control(error)
+
             loop.add_signal_handler(signal.SIGWINCH, screen.resize)
+            loop.add_signal_handler(signal.SIGTSTP, stop_request)
+            loop.add_signal_handler(signal.SIGCONT, continued)
             output.editor_terminal = screen
             output.stdout.write_terminal(PASTE_ON)
             try:
-                return await interactive_commands(client, output, ids, timeout, source, True, False)
+                return await running
+            except asyncio.CancelledError:
+                if job_error is not None:
+                    raise job_error from None
+                raise
             finally:
-                loop.remove_signal_handler(signal.SIGWINCH)
+                for signum in (signal.SIGWINCH, signal.SIGTSTP, signal.SIGCONT):
+                    loop.remove_signal_handler(signum)
+                if suspension is not None:
+                    suspension.cancel()
+                    await asyncio.gather(suspension, return_exceptions=True)
                 output.editor_terminal = None
-                target = output.stdout.write_terminal(PASTE_OFF)
+                if mode.foreground():
+                    restore_paste = True
+                    output.stdout.pause_terminal(False)
+                    target = output.stdout.write_terminal(PASTE_OFF)
     finally:
         # Restore tty input before attempting any potentially blocked write.
         delivered = target is not None and await output.stdout.drain(
             target, idle=INTERRUPT_DRAIN_TIMEOUT, maximum=INTERRUPT_DRAIN_TIMEOUT,
         )
-        if not delivered:
+        if restore_paste and not delivered:
             output.stderr.write(PASTE_OFF)
 
 
