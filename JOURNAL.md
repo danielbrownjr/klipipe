@@ -777,3 +777,20 @@ A bounded common writer orders redraw on the stderr descriptor and raw broadcast
 Initial integrated model and PTY tests passed 19/19. A new byte-order test then found that decoding an entire terminal read rejected a prior valid Enter when a malformed line followed it in the same read. The old canonical path submitted the valid first line. The editor now decodes incrementally with a surrogate marker and raises at the actual invalid byte, in input order. The same-write test confirms earlier valid commands are submitted exactly once and later commands are withheld on failure.
 
 The final preview passed 29/29 in the combined new and retained PTY group on 3.10.22 and 11/11 new PTY checks on 3.14.4. The tty attributes and bracketed-paste markers are checked after EOF, peer loss, SIGINT, SIGTERM, SIGHUP and SIGQUIT. The source checkpoint includes the pinned exact-wheel editor simulator probe. Next build both provisional v0.4.0 artifacts, run the full installed suites, and execute the pinned positive probe.
+
+
+## 2026-12-09T00:29:38Z — Qualify the exact provisional v0.4.0 wheel on pinned upstream
+
+The exact wheel and sdist both installed, reported v0.4.0 and matched all twelve archived package modules, license, dependencies and entry point. The wheel SHA-256 is `302adb5389cfbcd4a9394924ef0427b9cdcc3234584f59e526661bbcb245b1dd`; the sdist is `52278832131b4bdc8b0b0bc771142992c865068c6f35818cf113f9eb6e3b0376`.
+
+The pinned exact-wheel software-MCU editor probe passed from 00:28:00 to 00:28:20 UTC after independently checking the private namespaces. It verified one authorization probe, an independent broadcast, restored draft and history, three distinct explicit G-code submissions with their matching replies, then Ctrl-D exit 0 and restored terminal attributes. The previous WP3 source was a failing redraw control. The unchanged v0.2.0 suite was verified against 68 archived files and passed 122/122 in 51.674 s on the exact WP4 wheel.
+
+
+## 2026-12-09T00:30:06Z — Preserve an interrupted wheel-suite attempt and retry
+
+The 3.14.4 sdist passed the full suite, 203/203 in 108.496 s. The simultaneous 3.10.22 wheel test process ended with status 143 during an unchanged resize test and did not report a suite verdict. No failing assertion or cause was observed. Retain that partial log and repeat the exact wheel run by itself with the same suite and artifact. The earlier focused PTY run and released-suite run passed on 3.10.22.
+
+
+## 2026-12-09T00:32:09Z — Close the WP4 qualification checkpoint
+
+The exact serial wheel retry passed 203/203 in 92.109 s, matching the sdist's 203/203 in 108.496 s. The earlier interrupted wheel run remains recorded separately. Drive readback verified the 6,459-byte report and SHA-256 `00a2d35603851211e4123e3da266e86996d4f71425129ffbf91fd95eec7b73f8`. The v0.4.0 artifacts are provisional and unpublished. WP4 requires independent editor review and hosted/native platform gates. Next investigate read-only completion separately, without modifying its product implementation.
