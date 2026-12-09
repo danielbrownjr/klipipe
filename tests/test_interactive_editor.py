@@ -8,8 +8,12 @@ import signal
 import termios
 import unittest
 from contextlib import asynccontextmanager, contextmanager, suppress
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 from websockets.exceptions import ConnectionClosed
+
+from klipipe.cli import EditedInput
 
 from .mock_moonraker import moonraker, notify, receive, reject, respond
 from .test_terminal import MOBILE_PROMPT, PROMPT, WAIT, plain, read_available, resize_terminal, terminal
@@ -159,6 +163,25 @@ class EditorPeer:
 
 
 class InteractiveEditorTests(unittest.IsolatedAsyncioTestCase):
+    async def test_background_gate_defers_predecoded_type_ahead(self):
+        loop = asyncio.get_running_loop()
+        client = SimpleNamespace(reader=loop.create_future())
+        output = SimpleNamespace(failure=None, stdout=SimpleNamespace(failed=loop.create_future()))
+        source = EditedInput(Mock())
+        source.input_allowed.clear()
+        source.keys = "ALREADY_TYPED\r"
+        pending = asyncio.create_task(source.line(client, output))
+        try:
+            await asyncio.sleep(0)
+            self.assertFalse(pending.done())
+            self.assertEqual(source.keys, "ALREADY_TYPED\r")
+            source.input_allowed.set()
+            self.assertEqual(await asyncio.wait_for(pending, WAIT), "ALREADY_TYPED")
+            self.assertEqual(source.keys, "")
+        finally:
+            pending.cancel()
+            await asyncio.gather(pending, return_exceptions=True)
+
     @asynccontextmanager
     async def session(self, peer, *, width=80, env=None, editing=True, force_compact=False, flags=()):
         state = {"editing": editing}

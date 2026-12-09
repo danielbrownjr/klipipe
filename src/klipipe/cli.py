@@ -198,39 +198,44 @@ class InteractiveInput:
         self.buffer = b""
         self.eof = False
 
+    @staticmethod
+    async def _wait_input(client: Moonraker, output: Output, ready) -> None:
+        await asyncio.wait((ready, client.reader, output.stdout.failed), return_when=asyncio.FIRST_COMPLETED)
+        if output.failure is not None:
+            raise output.failure
+        if client.reader.done():
+            client.reader.result()
+
+    async def _wait_foreground(self, client: Moonraker, output: Output, input_allowed) -> None:
+        while not input_allowed.is_set():
+            ready = asyncio.create_task(input_allowed.wait())
+            try:
+                await self._wait_input(client, output, ready)
+            finally:
+                ready.cancel()
+
     async def _read(self, client: Moonraker, output: Output, input_allowed=None) -> bytes:
         loop = asyncio.get_running_loop()
         while True:
-            waiting_for_foreground = input_allowed is not None and not input_allowed.is_set()
-            if waiting_for_foreground:
-                ready = loop.create_task(input_allowed.wait())
-            else:
-                ready = loop.create_future()
+            if input_allowed is not None:
+                await self._wait_foreground(client, output, input_allowed)
+            ready = loop.create_future()
 
-                def stdin_ready():
-                    loop.remove_reader(self.fd)
-                    if not ready.done():
-                        ready.set_result(None)
+            def stdin_ready():
+                loop.remove_reader(self.fd)
+                if not ready.done():
+                    ready.set_result(None)
 
-                try:
-                    loop.add_reader(self.fd, stdin_ready)
-                except PermissionError:
-                    # Selectors such as epoll don't accept regular files.
-                    return os.read(self.fd, 4096)
             try:
-                await asyncio.wait(
-                    (ready, client.reader, output.stdout.failed), return_when=asyncio.FIRST_COMPLETED,
-                )
+                loop.add_reader(self.fd, stdin_ready)
+            except PermissionError:
+                # Selectors such as epoll don't accept regular files.
+                return os.read(self.fd, 4096)
+            try:
+                await self._wait_input(client, output, ready)
             finally:
-                if waiting_for_foreground:
-                    ready.cancel()
-                else:
-                    loop.remove_reader(self.fd)
-            if output.failure is not None:
-                raise output.failure
-            if client.reader.done():
-                client.reader.result()
-            if not waiting_for_foreground and (input_allowed is None or input_allowed.is_set()):
+                loop.remove_reader(self.fd)
+            if input_allowed is None or input_allowed.is_set():
                 return os.read(self.fd, 4096)
 
     async def line(self, client: Moonraker, output: Output) -> str | None:
@@ -266,6 +271,9 @@ class EditedInput(InteractiveInput):
         self.screen.begin(self.editor)
         try:
             while True:
+                # Submitted commands can finish while the job is in the
+                # background. Hold already decoded type-ahead as well as stdin.
+                await self._wait_foreground(client, output, self.input_allowed)
                 if not self.keys:
                     chunk = await self._read(client, output, self.input_allowed)
                     self.keys = self.decoder.decode(chunk, final=not chunk)
