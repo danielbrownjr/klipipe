@@ -29,20 +29,34 @@ def probe(receipt_path, args):
                 }
 
         console = Output.console
+        write = StreamWriter.write
         writer_failure = StreamWriter._fail
         restore = CharacterInput.restore
         received = 0
+        admitted = 0
+        console_writer = None
 
         def watched_console(output, message):
-            nonlocal received
+            nonlocal received, console_writer
             received += 1
             if received == 1 or received % 512 == 0:
-                report("received", received=received, **snapshot(output.stdout))
-            return console(output, message)
+                report("received", received=received, admitted=admitted, **snapshot(output.stdout))
+            console_writer = output.stdout
+            try:
+                return console(output, message)
+            finally:
+                console_writer = None
+
+        def watched_write(writer, text, *, result=False):
+            nonlocal admitted
+            offset = write(writer, text, result=result)
+            if writer is console_writer and offset is not None:
+                admitted += 1
+            return offset
 
         def watched_failure(writer, message, *, stop=True):
             if writer.name == "stdout" and not writer.failed.done():
-                report("writer-failure", message=message, stop=stop, received=received,
+                report("writer-failure", message=message, stop=stop, received=received, admitted=admitted,
                        **snapshot(writer))
             return writer_failure(writer, message, stop=stop)
 
@@ -64,17 +78,20 @@ def probe(receipt_path, args):
                    changed_indices=[index for index, (observed, saved) in
                                     enumerate(zip(raw, mode.saved)) if observed != saved])
 
-        report("started", max_buffer_bytes=MAX_BUFFER_BYTES, max_batches=MAX_TERMINAL_BATCHES)
+        report("started", max_buffer_bytes=MAX_BUFFER_BYTES, max_batches=MAX_TERMINAL_BATCHES,
+               output_flags=termios.tcgetattr(0)[1])
         Output.console = watched_console
+        StreamWriter.write = watched_write
         StreamWriter._fail = watched_failure
         CharacterInput.restore = watched_restore
         try:
             sys.argv = ["klip", *args]
             status = main()
-            report("exit", code=status, received=received)
+            report("exit", code=status, received=received, admitted=admitted)
             return status
         finally:
             Output.console = console
+            StreamWriter.write = write
             StreamWriter._fail = writer_failure
             CharacterInput.restore = restore
 

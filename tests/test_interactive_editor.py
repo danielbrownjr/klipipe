@@ -11,6 +11,7 @@ import termios
 import unittest
 from collections import Counter
 from contextlib import asynccontextmanager, contextmanager, suppress
+from itertools import zip_longest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -32,30 +33,63 @@ LEFT, RIGHT = b"\x1b[D", b"\x1b[C"
 HOME, END, DELETE = b"\x1b[H", b"\x1b[F", b"\x1b[3~"
 
 
-def short_burst_diagnostics(raw, expected_count, output_flags):
-    """Summarize raw synthetic records without interpreting or repairing their bytes."""
-    labels = []
-    endings = Counter()
-    malformed = []
-    for record in re.finditer(rb"// record [^\n]*(?:\n|\Z)", raw):
-        line = record.group()
-        fields = re.fullmatch(rb"// record ([0-9]{5})(\r*\n)", line)
-        if fields is None:
-            endings["malformed"] += 1
-        else:
-            label, ending = fields.groups()
-            labels.append(int(label))
-            endings[repr(ending)] += 1
-        if (fields is None or len(ending) > 2) and len(malformed) < 8:
-            malformed.append(line[:64])
-    missing = sorted(set(range(expected_count)) - set(labels))
-    in_order = labels == list(range(expected_count))
-    return (
+def assert_pressure_records(raw, prefix, suffix, expected_count, output_flags):
+    """Check raw LF-framed records with ONLCR disabled in the test PTY."""
+    pattern = re.escape(prefix) + rb"[^\n]*(?:\n|\Z)"
+    actual = re.findall(pattern, raw)
+    expected = [prefix + b"%05d" % index + suffix + b"\n" for index in range(expected_count)]
+    if actual == expected:
+        return
+
+    label_start = len(prefix)
+    body_start = label_start + 5 + (1 if suffix.startswith(b" ") else 0)
+    labels = [row[label_start:label_start + 5] for row in actual]
+    label_counts = Counter(int(label) for label in labels if re.fullmatch(rb"[0-9]{5}", label))
+    missing = sorted(set(range(expected_count)) - label_counts.keys())
+    duplicates = sorted(label for label, count in label_counts.items() if count > 1)
+    malformed = len(labels) - sum(label_counts.values())
+    differences = []
+    for index, (wanted, found) in enumerate(zip_longest(expected, actual, fillvalue=b"")):
+        if wanted == found:
+            continue
+        wanted_body = wanted[body_start:].removesuffix(b"\n")
+        found_body = found[body_start:].removesuffix(b"\n")
+        first = next((offset for offset, (left, right) in enumerate(zip(wanted, found)) if left != right),
+                     min(len(wanted), len(found)))
+        differences.append(
+            f"row {index}, label={found[label_start:label_start + 5]!r}, "
+            f"record bytes={len(wanted)}/{len(found)}, payload bytes={len(wanted_body)}/{len(found_body)}, "
+            f"first difference={first} ({wanted[first:first + 1]!r}/{found[first:first + 1]!r}), "
+            f"raw suffix={found[-24:]!r}"
+        )
+        if len(differences) == 8:
+            break
+    raise AssertionError(
         f"raw PTY bytes={len(raw)}, OPOST={bool(output_flags & termios.OPOST)}, "
-        f"ONLCR={bool(output_flags & termios.ONLCR)}, record endings={dict(endings)}, "
-        f"all labels in order={in_order}, missing labels={missing[:8]}, "
-        f"first malformed endings={malformed!r}"
+        f"ONLCR={bool(output_flags & termios.ONLCR)}, expected/actual records={expected_count}/{len(actual)}, "
+        f"all labels in order={labels == [b'%05d' % index for index in range(expected_count)]}, "
+        f"missing labels={missing[:8]}, duplicate labels={duplicates[:8]}, malformed labels={malformed}\n"
+        + "\n".join(differences)
     )
+
+
+class PressureRecordTests(unittest.TestCase):
+    def test_raw_records_reject_missing_duplicate_reordered_and_corrupted_bytes(self):
+        first, second = b"// cap 00000 abc\n", b"// cap 00001 abc\n"
+        assert_pressure_records(first + second, b"// cap ", b" abc", 2, termios.OPOST)
+        for description, raw, diagnostic in (
+            ("missing final record", first, "missing labels=\\[1\\]"),
+            ("duplicated record", first + second + second, "duplicate labels=\\[1\\]"),
+            ("reordered records", second + first, "all labels in order=False"),
+            ("changed payload", first + second.replace(b"abc", b"axc"), "first difference=14"),
+            ("extra carriage return", first + second.replace(b"\n", b"\r\r\n"), "payload bytes=3/5"),
+            ("partial record", first + second[:-1], "record bytes=17/16"),
+            ("malformed label", first + second.replace(b"00001", b"000x1"), "malformed labels=1"),
+            ("inserted terminal bytes", first + second.replace(b"abc", b"a\x1b[0mbc"), "payload bytes=3/7"),
+        ):
+            with self.subTest(description=description):
+                with self.assertRaisesRegex(AssertionError, diagnostic):
+                    assert_pressure_records(raw, b"// cap ", b" abc", 2, termios.OPOST)
 
 
 class Transcript:
@@ -217,14 +251,15 @@ class InteractiveEditorTests(unittest.IsolatedAsyncioTestCase):
 
     @asynccontextmanager
     async def session(self, peer, *, width=80, env=None, editing=True, force_compact=False, flags=(),
-                      program=None, program_args=()):
+                      program=None, program_args=(), onlcr=None):
         state = {"editing": editing}
         async with moonraker(peer.handle) as url:
             if force_compact:
                 flags = (*flags, "--mobile")
             async with terminal(*program_args, "--url", url, "--interactive", *flags, width=width, stdout="tty",
                                 env={"NO_COLOR": "1", **(env or {})}, echo=True,
-                                inspect_state=state, program=program, supervise=True) as (child, master):
+                                inspect_state=state, program=program, supervise=True,
+                                onlcr=onlcr) as (child, master):
                 with Transcript(master) as transcript:
                     prompt = MOBILE_PROMPT if width <= 40 or force_compact else PROMPT
                     await transcript.wait(prompt)
@@ -413,26 +448,30 @@ class InteractiveEditorTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_many_short_broadcasts_coalesce_at_an_unread_terminal(self):
         peer = EditorPeer()
-        async with self.session(peer) as (child, display, original):
+        # Measure application bytes without expanding LF in the kernel PTY.
+        async with self.session(peer, onlcr=False) as (child, display, original):
             display.send(b"KEEP_DRAFT")
             await display.wait(PROMPT + b"KEEP_DRAFT")
             start = display.mark()
             output_flags = termios.tcgetattr(original["fd"])[1]
+            self.assertEqual(output_flags, original["initial_modes"][1])
+            self.assertFalse(output_flags & termios.ONLCR)
             records = [f"// record {index:05d}\n".encode() for index in range(6000)]
             with display.pause():
                 for record in records:
                     await peer.live(record.decode().rstrip("\n"))
             try:
-                data = await display.wait(records[-1], PROMPT + b"KEEP_DRAFT", after=start)
-            except AssertionError as error:
-                diagnostic = short_burst_diagnostics(display.data[start:], len(records), output_flags)
-                raise AssertionError(f"{error}\n{diagnostic}") from error
-            received = re.findall(rb"// record [0-9]{5}\n", data)
-            if received != records:
-                diagnostic = short_burst_diagnostics(display.data[start:], len(records), output_flags)
-                self.assertEqual(received, records, diagnostic)
+                await display.wait(records[-1], PROMPT + b"KEEP_DRAFT", after=start)
+            except (AssertionError, EOFError) as error:
+                try:
+                    assert_pressure_records(bytes(display.data[start:]), b"// record ", b"", len(records), output_flags)
+                except AssertionError as diagnostic:
+                    raise AssertionError(f"{error}\n{diagnostic}") from error
+                raise
+            self.assertEqual(peer.scripts, [])
             await self.submit(peer, display, b"", "KEEP_DRAFT")
             await self.finish(child, display, original, 0, send=b"\x04")
+            assert_pressure_records(bytes(display.data[start:]), b"// record ", b"", len(records), output_flags)
         self.assertEqual(peer.scripts, ["KEEP_DRAFT"])
 
     async def test_overflow_retained_console_records_precede_mode_reset_and_diagnostic(self):
@@ -441,12 +480,15 @@ class InteractiveEditorTests(unittest.IsolatedAsyncioTestCase):
             receipt = Path(temporary, "pressure.jsonl")
             probe = Path(__file__).with_name("pty_pressure_probe.py")
             async with self.session(
-                peer, program=sys.executable, program_args=(str(probe), str(receipt)),
+                peer, program=sys.executable, program_args=(str(probe), str(receipt)), onlcr=False,
             ) as (child, display, original):
                 start = display.mark()
                 payload = "x" * 1024
                 record_bytes = len(f"// cap 00000 {payload}\n".encode())
                 sent = 0
+                output_flags = termios.tcgetattr(original["fd"])[1]
+                self.assertEqual(output_flags, original["initial_modes"][1])
+                self.assertFalse(output_flags & termios.ONLCR)
 
                 def events():
                     if not receipt.exists():
@@ -478,25 +520,35 @@ class InteractiveEditorTests(unittest.IsolatedAsyncioTestCase):
                     failure = failures[0]
                     self.assertEqual(failure["message"], "stdout buffer limit reached", rows)
                     self.assertFalse(failure["stop"], rows)
+                    self.assertEqual(rows[0]["output_flags"], output_flags, rows)
+                    self.assertEqual(rows[0]["max_buffer_bytes"], 4 * 1024 * 1024, rows)
                     queued = failure["submitted"] - failure["delivered"]
                     self.assertLess(failure["batches"], rows[0]["max_batches"], rows)
                     self.assertLessEqual(queued, rows[0]["max_buffer_bytes"], rows)
                     self.assertGreater(queued + record_bytes, rows[0]["max_buffer_bytes"], rows)
+                    admitted = failure["admitted"]
+                    self.assertGreater(admitted, 100, rows)
+                    self.assertEqual(admitted, failure["received"] - 1, rows)
+                    self.assertLessEqual(failure["received"], sent, rows)
                     restoration = next(row for row in rows if row["event"] == "restored")
                     self.assertTrue(restoration["foreground"], rows)
                     self.assertTrue(restoration["matches_saved"], rows)
                     _, settled = restored_terminal_modes(original["fd"], original["initial_modes"])
                     self.assertEqual(settled, original["initial_modes"], rows)
                 await self.finish(child, display, original, 1)
-                self.assertEqual(events()[-1]["code"], 1, events())
-                data = plain(display.data[start:])
-                # A competing stderr write could insert PASTE_OFF inside a complete record.
-                rows = re.findall(rb"// cap ([0-9]{5}) (.*)\n", data)
-                self.assertGreater(len(rows), 100)
-                self.assertEqual([int(label) for label, _ in rows], list(range(len(rows))))
-                self.assertTrue(all(body == payload.encode() for _, body in rows))
-                self.assertGreater(data.index(b"\x1b[?2004l"), data.rindex(b"// cap "))
-                self.assertIn(b"stdout buffer limit reached; output may be incomplete", data)
+                milestones = events()
+                self.assertEqual(milestones[-1]["code"], 1, milestones)
+                self.assertEqual(milestones[-1]["admitted"], admitted, milestones)
+                data = bytes(display.data[start:])
+                try:
+                    assert_pressure_records(data, b"// cap ", b" " + payload.encode(), admitted, output_flags)
+                except AssertionError as error:
+                    raise AssertionError(f"{error}\nsent={sent}, reader resumed, milestones={milestones!r}") from error
+                last_record_end = data.index(b"\n", data.rindex(b"// cap "))
+                mode_reset = data.index(b"\x1b[?2004l")
+                diagnostic = data.index(b"stdout buffer limit reached; output may be incomplete")
+                self.assertLess(last_record_end, mode_reset)
+                self.assertLess(mode_reset, diagnostic)
         self.assertEqual(peer.scripts, [])
 
     @unittest.skipUnless(shutil.which("bash"), "requires Bash job control")

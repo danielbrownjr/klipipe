@@ -163,7 +163,7 @@ async def terminal_result(state):
 
 @asynccontextmanager
 async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty", env=None, echo=False,
-                   inspect_state=None, program=None, supervise=False):
+                   inspect_state=None, program=None, supervise=False, onlcr=None):
     if supervise and inspect_state is None:
         raise ValueError("a supervised PTY requires inspection state")
     environment = os.environ.copy()
@@ -181,6 +181,8 @@ async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty"
             os.set_blocking(master, False)
             resize_terminal(slave, width)
             modes = termios.tcgetattr(slave)
+            if onlcr is not None:
+                modes[1] = modes[1] | termios.ONLCR if onlcr else modes[1] & ~termios.ONLCR
             modes[3] = (modes[3] | termios.ICANON | termios.ISIG) & ~termios.ECHO
             if echo:
                 modes[3] |= termios.ECHO | getattr(termios, "ECHOCTL", 0)
