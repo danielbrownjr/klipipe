@@ -18,23 +18,26 @@ MAX_DRAIN_TIME = 12.0
 DIAGNOSTIC_DRAIN_TIMEOUT = 1.0
 INTERRUPT_DRAIN_TIMEOUT = 0.15
 CLOSE_GRACE = 0.05
+MAX_TERMINAL_BATCHES = 4096
 
 
 class StreamWriter:
     """Keep bounded queued bytes while a separate worker writes to the descriptor."""
 
-    def __init__(self, stream, name: str):
+    def __init__(self, stream, name: str, *, terminal_stream=None):
         self.name = name
         self.loop = asyncio.get_running_loop()
         self.failed = self.loop.create_future()
         self.finished = self.loop.create_future()
         self.changed = asyncio.Event()
         self.condition = threading.Condition()
-        self.batches: deque[bytearray] = deque()
+        self.batches: deque[tuple[int, bytearray]] = deque()
         self.stopped = False
         self.watching = False
         self.submitted = self.delivered = 0
         self.fd = None
+        self.terminal_fd = None
+        self.terminal_encoder = None
         if stream is not None:
             try:
                 self.fd = os.dup(stream.fileno())
@@ -44,7 +47,16 @@ class StreamWriter:
             (stream.encoding if stream is not None else None) or "utf-8"
         )(errors="backslashreplace")
         if self.fd is not None:
-            threading.Thread(target=self._work, args=(self.fd,), daemon=True).start()
+            if terminal_stream is not None:
+                try:
+                    self.terminal_fd = os.dup(terminal_stream.fileno())
+                except (OSError, ValueError):
+                    pass
+                else:
+                    self.terminal_encoder = codecs.getincrementalencoder(
+                        terminal_stream.encoding or "utf-8"
+                    )(errors="backslashreplace")
+            threading.Thread(target=self._work, daemon=True).start()
         else:
             self.finished.set_result(None)
 
@@ -53,20 +65,30 @@ class StreamWriter:
         return self.failed.result() if self.failed.done() else None
 
     def write(self, text: str, *, result: bool = False) -> int | None:
+        return self._queue(text, self.fd, self.encoder, result=result)
+
+    def write_terminal(self, text: str) -> int | None:
+        """Order presentation on a shared tty without changing its stderr descriptor."""
+        return self._queue(text, self.terminal_fd, self.terminal_encoder, result=False)
+
+    def _queue(self, text: str, fd, encoder, *, result: bool) -> int | None:
         if self.stopped or (self.failed.done() and not result):
             return None
-        if self.fd is None:
+        if fd is None:
             self._fail(f"{self.name} is unavailable")
             return None
         try:
-            data = self.encoder.encode(text)
+            data = encoder.encode(text)
         except UnicodeError:
             self._fail(f"could not encode {self.name}")
             return None
         limit = MAX_BUFFER_BYTES + (RESULT_RESERVE_BYTES if result else 0)
         with self.condition:
-            if self.submitted - self.delivered + len(data) <= limit:
-                self._append(data)
+            # Alternating destinations cannot always be batched together.
+            # Keep their queue overhead bounded as well as their byte payload.
+            room = self.terminal_fd is None or len(self.batches) < MAX_TERMINAL_BATCHES
+            if room and self.submitted - self.delivered + len(data) <= limit:
+                self._append(fd, data)
                 self.submitted += len(data)
                 self.condition.notify()
                 return self.submitted
@@ -75,12 +97,12 @@ class StreamWriter:
         self._fail(f"{self.name} buffer limit reached", stop=False)
         return None
 
-    def _append(self, data: bytes) -> None:
+    def _append(self, fd: int, data: bytes) -> None:
         pending = memoryview(data)
         while pending:
-            if not self.batches or len(self.batches[-1]) == BATCH_BYTES:
-                self.batches.append(bytearray())
-            tail = self.batches[-1]
+            if not self.batches or self.batches[-1][0] != fd or len(self.batches[-1][1]) == BATCH_BYTES:
+                self.batches.append((fd, bytearray()))
+            tail = self.batches[-1][1]
             size = min(len(pending), BATCH_BYTES - len(tail))
             tail.extend(pending[:size])
             pending = pending[size:]
@@ -146,14 +168,14 @@ class StreamWriter:
             # An abandoned kernel-blocked write can wake after loop shutdown.
             pass
 
-    def _work(self, fd: int) -> None:
+    def _work(self) -> None:
         try:
             while True:
                 with self.condition:
                     self.condition.wait_for(lambda: self.stopped or self.batches)
                     if self.stopped:
                         break
-                    data = self.batches.popleft()
+                    fd, data = self.batches.popleft()
                 pending = memoryview(data)
                 while pending and not self.stopped:
                     try:
@@ -177,5 +199,7 @@ class StreamWriter:
         except OSError:
             self._post(self._fail, f"could not write {self.name}")
         finally:
-            os.close(fd)
+            os.close(self.fd)
+            if self.terminal_fd is not None:
+                os.close(self.terminal_fd)
             self._post(self.finished.set_result, None)

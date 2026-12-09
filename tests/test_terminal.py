@@ -143,7 +143,8 @@ async def communicate_terminal(process, master):
 
 
 @asynccontextmanager
-async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty", env=None, echo=False):
+async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty", env=None, echo=False,
+                   inspect_state=None):
     environment = os.environ.copy()
     for key in ("MOONRAKER_API_KEY", "MOONRAKER_ACCESS_TOKEN", "NO_COLOR",
                 "PYTHONPATH", "COLUMNS", "LINES"):
@@ -152,6 +153,7 @@ async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty"
     environment["PATH"] = f"{Path(sys.executable).parent}{os.pathsep}{environment['PATH']}"
     environment.update(env or {})
     master, slave = pty.openpty()
+    inspection_fd = None
     try:
         try:
             os.set_blocking(master, False)
@@ -165,6 +167,11 @@ async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty"
             modes[6][termios.VEOF] = b"\x04"
             modes[6][termios.VINTR] = b"\x03"
             termios.tcsetattr(slave, termios.TCSANOW, modes)
+            if inspect_state is not None:
+                # Restoration tests keep the line discipline alive after
+                # child exit and drain the master without waiting for its EOF.
+                inspection_fd = os.dup(slave)
+                inspect_state.update(fd=inspection_fd, initial_modes=termios.tcgetattr(inspection_fd))
             process = await asyncio.create_subprocess_exec(
                 sys.executable, "-c", ACQUIRE_TTY, *args,
                 stdin=slave, stdout=slave if stdout == "tty" else stdout,
@@ -193,6 +200,8 @@ async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty"
                     if hasattr(original_error, "add_note"):
                         original_error.add_note(f"PTY subprocess cleanup also failed: {cleanup_error!r}")
     finally:
+        if inspection_fd is not None:
+            os.close(inspection_fd)
         os.close(master)
 
 

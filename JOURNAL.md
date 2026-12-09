@@ -758,3 +758,22 @@ At exact product `de3e3b5741f5e4a3f8f7a51c8d21f785505fffc9` the 12/16/20-column 
 ## 2026-12-09T00:18:26Z — Close the WP3 qualification checkpoint
 
 The exact wheel passed 183/183 in 91.170 s on CPython 3.10.22, and the exact sdist passed 183/183 in 99.787 s on CPython 3.14.4. Drive readback verified the 4,363-byte report under Klipipe with SHA-256 `25624092efb2b693ce7f3790c71fcc738e6e0af0d35a3916a436cc7f3c5d9bd4`. Native macOS and ARM were not used. WP3 targets the exact WP2 draft head, and the forthcoming editor belongs on a further separate branch.
+
+
+## 2026-12-09T00:19:03Z — Open Supersprint WP4 interactive editing
+
+WP3 draft #19 was verified against the exact stacked base. WP4 begins at `7afb8a85b4b165bf5bc2ce22f5f29ebb54f15db2` on a separate branch for issues #8 and #9. The existing tty line discipline is a useful fallback, but cannot expose and redraw an unfinished line. Standard readline wrappers own the terminal or block, and do not offer a portable asyncio redraw contract. Use a small explicit key and draft model with bounded session history, coupled to the existing selector and a coordinated tty writer. Redirects, JSON, unsupported terminal capabilities, and streams on different devices retain the existing path. No persistent history or completion is in scope.
+
+
+## 2026-12-09T00:24:56Z — Assemble the editor, ordered terminal output and adversarial fixtures
+
+The pure editor passed nine focused checks on both Python versions, including 4,200 seeded reference operations. Maximum history is 100 entries and 64 KiB of UTF-8 payload, and an active draft is bounded at 16 KiB. The editor retains a separate unfinished draft and allows modifying recalled copies. Recognized terminal controls navigate, unsupported replies are consumed, and transactional single-line paste cannot submit. The selector integration reads UTF-8 incrementally and sends only explicit lines through the existing execution path.
+
+A bounded common writer orders redraw on the stderr descriptor and raw broadcasts on stdout when both descriptors share the editor tty. Terminfo gates the feature. The viewport scrolls horizontally and estimates display cells, leaving the submitted value unchanged. The pinned source baseline passed upstream startup and one explicit command, then failed at the intended absent-redraw assertion. The new mock PTYs reproduced that behavior on WP3 and provide separate script-byte, signal and restoration checks. Next run the integrated candidate and correct discrepancies before freezing.
+
+
+## 2026-12-09T00:27:38Z — Freeze the editor after the malformed-input correction
+
+Initial integrated model and PTY tests passed 19/19. A new byte-order test then found that decoding an entire terminal read rejected a prior valid Enter when a malformed line followed it in the same read. The old canonical path submitted the valid first line. The editor now decodes incrementally with a surrogate marker and raises at the actual invalid byte, in input order. The same-write test confirms earlier valid commands are submitted exactly once and later commands are withheld on failure.
+
+The final preview passed 29/29 in the combined new and retained PTY group on 3.10.22 and 11/11 new PTY checks on 3.14.4. The tty attributes and bracketed-paste markers are checked after EOF, peer loss, SIGINT, SIGTERM, SIGHUP and SIGQUIT. The source checkpoint includes the pinned exact-wheel editor simulator probe. Next build both provisional v0.4.0 artifacts, run the full installed suites, and execute the pinned positive probe.

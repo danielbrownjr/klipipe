@@ -24,7 +24,7 @@ klip --version
 klip --help
 ```
 
-For a development checkout, run `python -m pip install .` in a virtual environment or `pipx install .` from the repository root. Cross-client observation below describes the provisional v0.3.0 checkout. The published v0.2.0 CLI has the response-only `--follow` mode.
+For a development checkout, run `python -m pip install .` in a virtual environment or `pipx install .` from the repository root. Cross-client observation below first appeared in the provisional v0.3.0 candidate. The interactive editor describes the provisional v0.4.0 checkout. The published v0.2.0 CLI has the response-only `--follow` mode.
 
 ## Use
 
@@ -86,11 +86,13 @@ Formal three-participant usability validation remains pending. The files record 
 
 ### Terminal experience
 
-Interactive sessions with terminal stdin and stderr display a KliPipe header after authorization, then use `klip> ` for input. Follow mode shows its connection header on terminal stderr. At 40 columns or fewer, the terminal uses a single startup line, a three-column `k> ` prompt, and compact help with keyboard guidance. A `~` marks a shortened destination in the compact header. The port stays visible when space permits. The active tty or tmux pane supplies the width for each new prompt. After a resize, finish the current line to see the new prompt.
+Interactive sessions with terminal stdin and stderr display a KliPipe header after authorization, then use `klip> ` for input. Follow mode shows its connection header on terminal stderr. At 40 columns or fewer, the terminal uses a single startup line, a three-column `k> ` prompt, and compact help with keyboard guidance. A `~` marks a shortened destination in the compact header. The port stays visible when space permits. The active tty or tmux pane supplies the width for each new prompt. A shared editor terminal updates on resize. On the fallback terminal path, the new width takes effect at the next prompt.
 
-The terminal handles Backspace, input echo and its configured line-clear key, typically Ctrl-U. Enter sends a line. Console text wraps at the terminal margin, preserving the full text for copying or redirection. Live broadcasts can appear while you type. Redirect interactive stdout to a file if you want to keep that pane clear, and use `--follow` in a second pane for live output.
+On a supported shared terminal, Up and Down recall commands from this session and restore an unfinished draft. Left and Right move the cursor, Home and End move to the edges, Backspace and Delete edit, and Ctrl-U clears the line. Enter submits the current text. Long drafts scroll horizontally and live broadcasts redraw the pending input. Command history stays in memory. [Interactive editor behavior and limits](docs/INTERACTIVE-EDITOR.md)
 
-When stderr is a color-capable terminal, cyan marks the session and prompt, yellow marks warnings and uncertain outcomes, and red marks runtime errors. Set `NO_COLOR=1` to use plain text. Klipipe also uses plain text with `TERM=dumb`, an unavailable terminal capability description, or redirected stderr. Help stays plain and adapts to the output terminal width. On very narrow terminals, option names stay whole and may span more columns than the screen. [Desktop and narrow terminal previews](docs/TERMINAL-PREVIEWS.md) Console output on stdout stays suitable for files, pipes and `tee`. The `--json` option suppresses the header, prompt and styling. Terminal input echo is controlled by the terminal itself. Human terminal RPC diagnostics use bounded excerpts and display control characters as escapes. Moonraker console payloads on stdout remain a separate trust boundary. Only display that stream on terminals when you trust the upstream console sources.
+With redirected streams, JSON, or a terminal without the needed capabilities, Klipipe uses the existing input path. The terminal controls input echo and editing where available, and live broadcasts can appear while you type. Redirect interactive stdout to a file to keep that pane clear, or use `--follow` in a second pane. Console text on stdout remains the full text.
+
+When stderr is a color-capable terminal, cyan marks the session and prompt, yellow marks warnings and uncertain outcomes, and red marks runtime errors. Set `NO_COLOR=1` to use plain text. Klipipe also uses plain text with `TERM=dumb`, an unavailable terminal capability description, or redirected stderr. Help stays plain and adapts to the output terminal width. On very narrow terminals, option names stay whole and may span more columns than the screen. [Desktop and narrow terminal previews](docs/TERMINAL-PREVIEWS.md) Console output on stdout stays suitable for files, pipes and `tee`. The `--json` option suppresses the header, prompt and styling. Human terminal RPC diagnostics use bounded excerpts and display control characters as escapes. Moonraker console payloads on stdout remain a separate trust boundary. Only display that stream on terminals when you trust the upstream console sources.
 
 ### Authentication and TLS
 
