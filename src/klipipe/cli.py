@@ -662,13 +662,17 @@ async def edit_session(client, output, ids, timeout):
                 if mode.foreground():
                     restore_paste = True
                     output.stdout.pause_terminal(False)
-                    target = output.stdout.write_terminal(PASTE_OFF)
+                    target = output.stdout.write_terminal(PASTE_OFF, final=True)
     finally:
         # Restore tty input before attempting any potentially blocked write.
-        delivered = target is not None and await output.stdout.drain(
-            target, idle=INTERRUPT_DRAIN_TIMEOUT, maximum=INTERRUPT_DRAIN_TIMEOUT,
-        )
-        if restore_paste and not delivered:
+        # Terminal cleanup must follow the admitted console prefix. A separate
+        # stderr write to the same tty could land inside one of its records.
+        if target is not None:
+            await output.stdout.drain(
+                target, idle=INTERRUPT_DRAIN_TIMEOUT, maximum=INTERRUPT_DRAIN_TIMEOUT,
+                fail_on_timeout=False,
+            )
+        elif restore_paste and output.stdout.finished.done():
             output.stderr.write(PASTE_OFF)
 
 

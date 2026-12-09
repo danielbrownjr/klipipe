@@ -68,9 +68,9 @@ class StreamWriter:
     def write(self, text: str, *, result: bool = False) -> int | None:
         return self._queue(text, self.fd, self.encoder, result=result)
 
-    def write_terminal(self, text: str) -> int | None:
+    def write_terminal(self, text: str, *, final: bool = False) -> int | None:
         """Order presentation on a shared tty without changing its stderr descriptor."""
-        return self._queue(text, self.terminal_fd, self.terminal_encoder, result=False)
+        return self._queue(text, self.terminal_fd, self.terminal_encoder, result=final)
 
     def terminal_backlogged(self) -> bool:
         with self.condition:

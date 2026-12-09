@@ -34,9 +34,12 @@ WAIT = 5
 INTERRUPTION = b"klip: interrupted with a request in flight (execution outcome unknown)\n"
 # Give the command a foreground controlling terminal so VINTR is exercised by
 # the kernel. The small exec shim avoids preexec_fn in the threaded test runner.
-ACQUIRE_TTY = (
+CONTROLLING_TTY = (
     "import fcntl, os, sys, termios; "
     "fcntl.ioctl(0, termios.TIOCSCTTY, 0); "
+)
+ACQUIRE_TTY = CONTROLLING_TTY + "os.execvp('klip', ['klip', *sys.argv[1:]])"
+ACQUIRE_PROGRAM_TTY = CONTROLLING_TTY + (
     "os.execvp(sys.argv[1], sys.argv[1:])"
 )
 
@@ -144,7 +147,7 @@ async def communicate_terminal(process, master):
 
 @asynccontextmanager
 async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty", env=None, echo=False,
-                   inspect_state=None, program="klip"):
+                   inspect_state=None, program=None):
     environment = os.environ.copy()
     for key in ("MOONRAKER_API_KEY", "MOONRAKER_ACCESS_TOKEN", "NO_COLOR",
                 "PYTHONPATH", "COLUMNS", "LINES"):
@@ -172,8 +175,9 @@ async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty"
                 # child exit and drain the master without waiting for its EOF.
                 inspection_fd = os.dup(slave)
                 inspect_state.update(fd=inspection_fd, initial_modes=termios.tcgetattr(inspection_fd))
+            shim = (ACQUIRE_TTY, *args) if program is None else (ACQUIRE_PROGRAM_TTY, program, *args)
             process = await asyncio.create_subprocess_exec(
-                sys.executable, "-c", ACQUIRE_TTY, program, *args,
+                sys.executable, "-c", *shim,
                 stdin=slave, stdout=slave if stdout == "tty" else stdout,
                 stderr=slave if stderr == "tty" else stderr,
                 start_new_session=True, env=environment,

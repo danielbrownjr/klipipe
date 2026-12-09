@@ -366,6 +366,26 @@ class InteractiveEditorTests(unittest.IsolatedAsyncioTestCase):
             await self.finish(child, display, original, 0, send=b"\x04")
         self.assertEqual(peer.scripts, ["KEEP_DRAFT"])
 
+    async def test_overflow_retained_console_records_precede_mode_reset_and_diagnostic(self):
+        peer = EditorPeer()
+        async with self.session(peer) as (child, display, original):
+            start = display.mark()
+            payload = "x" * 1024
+            with display.pause():
+                with suppress(ConnectionClosed):
+                    for index in range(5000):
+                        await peer.live(f"// cap {index:05d} {payload}")
+            await self.finish(child, display, original, 1)
+            data = plain(display.data[start:])
+            # A competing stderr write could insert PASTE_OFF inside a complete record.
+            rows = re.findall(rb"// cap ([0-9]{5}) (.*)\n", data)
+            self.assertGreater(len(rows), 100)
+            self.assertEqual([int(label) for label, _ in rows], list(range(len(rows))))
+            self.assertTrue(all(body == payload.encode() for _, body in rows))
+            self.assertGreater(data.index(b"\x1b[?2004l"), data.rindex(b"// cap "))
+            self.assertIn(b"stdout buffer limit reached; output may be incomplete", data)
+        self.assertEqual(peer.scripts, [])
+
     @unittest.skipUnless(shutil.which("bash"), "requires Bash job control")
     async def test_bash_suspend_resume_preserves_draft_cursor_history_and_output(self):
         peer = EditorPeer()
