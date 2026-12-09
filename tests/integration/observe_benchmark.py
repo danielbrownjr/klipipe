@@ -80,6 +80,9 @@ def wheel_identity(wheel):
     return {
         "version": dist.version, "wheel_sha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
         "verified_python_modules": len(installed),
+        "installed_python_module_sha256": {
+            name: hashlib.sha256(installed[name]).hexdigest() for name in sorted(installed)
+        },
     }
 
 
@@ -356,7 +359,8 @@ def summarize(case, rows):
 async def main(args, identity):
     print(dumps({
         "record": "configuration", "started_utc": datetime.now(timezone.utc).isoformat(),
-        "wheel": identity, "source_revision": args.source_revision, "system": platform.system(),
+        "wheel": identity, "operator_reported_source_revision": args.source_revision,
+        "system": platform.system(),
         "machine": platform.machine(), "python": platform.python_version(),
         "websockets": metadata.version("websockets"), "sample_period_s": SAMPLE_SECONDS,
         "active_period_s": TRIAL_S, "requested_repetitions": args.repeat,

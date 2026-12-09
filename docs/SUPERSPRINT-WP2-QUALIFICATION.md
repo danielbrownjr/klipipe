@@ -53,3 +53,28 @@ CPU is process user plus system. The concurrent client CPU figures sum all three
 ## Handoff
 
 Baseline exact-wheel and extra simulator runs are retained with their own provenance. Review the recorder’s evidence boundaries, drain limitations and benchmark reproduction independently of runtime behavior. Confirm hosted native Linux ARM64 and full native ARMv7 qualification later. No physical system, hosted run, release, merge or issue closure was performed for this package.
+
+## Independent-review follow-up
+
+Review head `5eba2f64051d6730128031d337ac2c454cd717b0` was accepted as an
+evidence package. The follow-up preserves production source and the original
+results above.
+
+| Finding | Disposition |
+| --- | --- |
+| WP2-R-001 | Documented output-drain policy limit. No production change. The review reproduced the three tiny-reader cases and their completed/incomplete fallback. |
+| WP2-R-002 | The benchmark labels the source revision as operator-reported and records the digest of each installed wheel module. A loopback smoke supplied an intentionally false all-zero source value. The configuration labeled it correctly, the ten independently calculated module digests matched, and the one selected trial passed. |
+| WP2-R-003 | The recorder now emits a required-evidence `qualified` flag. Skipped, incomplete, emulated, and uncertain runs cannot set it. Existing exit codes are unchanged. Focused tests passed 8/8 on CPython 3.10.22 and 3.14.4. |
+| WP2-R-004 | The qualified distribution bytes and digest manifest are identity evidence. Rebuilding from the same source can verify Git archive and module equivalence. [Build and retention procedure](QUALIFICATION-ARTIFACTS.md) |
+| WP2-R-005 | Open platform gap. Native ARM64, ARMv7 and macOS recorder rows remain outstanding. Existing published ARMv7 smoke and emulation evidence keep their original scope. |
+
+In the 2026-12-09T04:43:23Z–04:43:25Z reproducibility experiment, two clean
+extractions of the recorded WP2 source archive used the existing pinned CPython
+3.13.18 build environment and `SOURCE_DATE_EPOCH=1796774969`. The two wheels
+matched at `b56d47894a6b85e55efa7a403b0c159a0a4dd669cc555bf94eb9d47b6be07030`.
+The sdists differed at
+`c6b35bd3e29920a488ed561b814b704569c6453f6504615180a6cd948b3977f1` and
+`79dd4b3cd9308bb1b5088a9086b0392d6a19bc5d34e62dc97847561d145426fc`.
+Their member names and file contents matched. The gzip header timestamps and
+decompressed tar bytes differed. These were reproducibility experiments and
+the originally qualified distribution identities above remain authoritative.
