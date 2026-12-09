@@ -1,4 +1,5 @@
 import json
+from decimal import Decimal, InvalidOperation
 
 from .errors import ClientError, RpcError
 
@@ -18,14 +19,17 @@ def _unique_object(pairs: list[tuple[str, object]]) -> dict:
     return result
 
 
-def decode_message(frame: str | bytes) -> dict:
+def decode_message(frame: str | bytes, *, exact_floats: bool = False) -> dict:
     if not isinstance(frame, str):
         raise ClientError("expected a JSON-RPC text message")
     try:
         # Some status broadcasts contain NaN or Infinity. Values that affect
         # execution still need to pass the typed checks for IDs and replies.
-        message = json.loads(frame, object_pairs_hook=_unique_object)
-    except (ValueError, RecursionError):
+        message = json.loads(
+            frame, object_pairs_hook=_unique_object,
+            parse_float=Decimal if exact_floats else None,
+        )
+    except (ValueError, RecursionError, InvalidOperation):
         raise ClientError("invalid JSON from Moonraker") from None
     if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
         raise ClientError("invalid JSON-RPC envelope from Moonraker")

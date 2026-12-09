@@ -27,7 +27,7 @@ WIDTHS = (24, 32, 40, 60, 80)
 HELP_FLAGS = (
     b"--allow-insecure-auth", b"--connect-timeout", b"--follow", b"--help",
     b"--host", b"--interactive", b"--json", b"--port",
-    b"--timeout", b"--url", b"--version",
+    b"--observe", b"--show-text", b"--timeout", b"--url", b"--version",
 )
 SGR = re.compile(rb"\x1b\[[0-9;]*m")
 WAIT = 5

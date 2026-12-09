@@ -12,6 +12,35 @@ tests/integration/run-upstream.sh HEAD
 
 The launcher installs the requested Git revision into a disposable workspace using the version-pinned manifests in `tests/integration/`. It checks isolation before starting the software MCU and asserts console ordering, long operation deadlines, authorization, backend loss, partial script effects, and simulated shutdown behavior. A 4,096-marker burst must arrive in order before the terminal JSON result through both a pipe and a regular file. A passive peer independently confirms the marker count. For the Sprint 2 baseline use `tests/integration/run-upstream.sh --baseline d0249ec`. To reuse existing disposable source checkouts, set `KLIPIPE_KLIPPER_SOURCE` and `KLIPIPE_MOONRAKER_SOURCE`. The launcher still verifies the selected upstream commits. The manual procedure below reproduces the timing experiments.
 
+## Qualify observation
+
+```bash
+tests/integration/run-upstream.sh --observe HEAD
+tests/integration/run-upstream.sh --observe-stable HEAD
+```
+
+The observer probe is read-only and uses a relay on the private loopback interface. Separate clients make controlled submissions to the software MCU. The pinned pair matches the existing fixture. The named stable pair uses Moonraker v0.11.0 and Klipper v0.14.0. Both commands above verify the selected upstream commits and install the supplied Klipipe Git revision from source.
+
+### Qualify a particular wheel
+
+Set `wheel` to the local artifact path, `wheel_sha256` to its expected SHA-256 from the build record, and `revision` to the commit used to build it. Use a checkout containing the launcher and wheel verifier. To reproduce the single-CPU case, install `taskset` from util-linux as part of the bench setup.
+
+```bash
+tests/integration/run-upstream.sh --observe --wheel "$wheel" --wheel-sha256 "$wheel_sha256" "$revision"
+tests/integration/run-upstream.sh --observe-stable --wheel "$wheel" --wheel-sha256 "$wheel_sha256" "$revision"
+tests/integration/run-upstream.sh --observe --wheel "$wheel" --wheel-sha256 "$wheel_sha256" --single-cpu "$revision"
+```
+
+The launcher requires the digest, checks it again after copying the wheel into the disposable workspace, and verifies its package files against `git archive` of the selected revision. In this mode the probe and locked dependency manifests also come from that archive. The CLI venv installs the staged wheel with dependencies already synced. The verifier checks the installation's artifact URL, version, entry point and byte-for-byte package files before the simulator starts. The log records the wheel and probe digests. A rebuilt wheel may have a different digest even when its package files match the same Git source.
+
+The original observation qualification installed the exact wheel using a separate local launcher, and the original single-CPU resource sampling used an instrumented copy of the probe. The commands here provide a repository-backed procedure for subsequent artifacts. [Original observation qualification](OBSERVATION-QUALIFICATION.md)
+
+### Read the measurements
+
+The probe checks the one-second, 128-row contract, then runs three phases of 24 controlled submissions. Each latency spans local submission through receipt of the corresponding command marker on CLI stdout. The nearest-rank p95 is the 23rd ordered sample in each phase. The relay measures uncompressed WebSocket application JSON bytes and upstream request latency. Transport framing and upgrade bytes sit outside those counters. The runtime checks also cover idle `--follow` versus `--observe`, a delayed reply, history rollover, and restarts.
+
+Idle and active phases sample the CLI and Moonraker's process CPU ticks and resident set size every 100 ms. A resource row reports tick frequency, sampled peak RSS in KiB and process CPU affinity. With `--single-cpu`, the launcher binds only the sandbox process tree to the first CPU already permitted by the host and the probe checks the affinity of the harness, CLI and Moonraker. These measurements describe the tested workload on that host. Native low-powered target acceptance requires its own measurements.
+
 ## Prepare the workspace
 
 Use a merged-`/usr` Linux installation with Git, rootless Bubblewrap, iproute2, GCC, make, libffi development headers, and uv. Klipper's build uses the system `/usr/bin/gcc` and `/usr/bin/python3`. Both must resolve to executables under `/usr`. The committed launcher checks both commands within Bubblewrap before it prepares the bench. If either command resolves through `/etc/alternatives`, the launcher creates only the needed alias in the private filesystem and points it at the resolved executable in read-only `/usr`. Host alternatives configuration remains outside the sandbox.

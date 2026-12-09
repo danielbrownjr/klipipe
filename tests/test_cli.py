@@ -1,4 +1,5 @@
 import asyncio
+import errno
 import json
 import os
 import pty
@@ -13,7 +14,10 @@ from contextlib import asynccontextmanager
 from http import HTTPStatus
 from importlib.metadata import version
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import urlsplit
+
+from klipipe.cli import InteractiveInput
 
 from .mock_moonraker import moonraker, notify, receive, reject, respond
 
@@ -93,6 +97,31 @@ class CliTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(code, 3)
         self.assertIn("peer closed the WebSocket", err)
         self.assertEqual(seen, ["printer.gcode.script", "server.websocket.id"])
+
+    async def test_interactive_null_input_when_selector_refuses_registration(self):
+        refused = OSError(errno.EINVAL, os.strerror(errno.EINVAL))
+        loop = asyncio.get_running_loop()
+        for mode in ("rb", "wb"):
+            with self.subTest(mode=mode), open(os.devnull, mode) as stdin:
+                with patch("sys.stdin", stdin), patch.object(loop, "add_reader", side_effect=refused):
+                    source = InteractiveInput()
+                    if mode == "rb":
+                        self.assertEqual(await source._read(None, None), b"")
+                    else:
+                        with self.assertRaises(OSError) as error:
+                            await source._read(None, None)
+                        self.assertEqual(error.exception.errno, errno.EBADF)
+
+    async def test_interactive_selector_einval_for_pipe_propagates(self):
+        refused = OSError(errno.EINVAL, os.strerror(errno.EINVAL))
+        fd, writer = os.pipe()
+        os.close(writer)
+        with os.fdopen(fd, "rb") as stdin, patch("sys.stdin", stdin):
+            source = InteractiveInput()
+            loop = asyncio.get_running_loop()
+            with patch.object(loop, "add_reader", side_effect=refused), self.assertRaises(OSError) as error:
+                await source._read(None, None)
+        self.assertIs(error.exception, refused)
 
     async def test_invalid_utf8_in_one_shot_input_is_rejected_before_connect(self):
         connected = []

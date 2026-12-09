@@ -594,3 +594,117 @@ Before push, remote main is still `ccbdb241`, the remote implementation branch i
 ## 2026-12-06T19:54:39Z — Verify draft handoff and close the remediation phase
 
 GitHub returned the intended body of draft PR #16 byte for byte. At readback the draft and remote feature branch agreed at `df9fc14a9319d44d2e508e82b089006bf5260a81`, the commits carried only their explicit messages, and issues #4, #5 and #6 were open. Repository visibility remained public, main and both historical proposal references stayed unchanged, and the GitHub Actions run inventory still contained six runs. The exact qualified product revision is `1fae8ab9044f2314364184a87112ff0fe78dc200`. This journal-only receipt records the verification. Hosted qualification, human usability acceptance, and promotion remain with the owners.
+
+
+## 2026-12-08T21:44:44Z — Open owner-approved cross-client observation implementation
+
+Local and remote main and the peeled v0.2.0 tag match `75aa51afe4e140df8cb73b9b92bb16635abaf67f`. Issue #7 is open and the feature branch is new. Existing main worktree modifications remain in place. The clean local discovery branch at `adfced2f3e6f66ca17a9ac3022a5b56184315763` contains the completed work from the duplicated assignment. Its report checksum matches the existing Drive copy. All four canonical references resolved. Use the discovery evidence and fixtures without rewriting that history.
+
+The owner approved a separate best-effort observer with metadata-only default, explicit text, one 128-row read per second, independent live responses, and manual reconnection. Upstream command rows can be incomplete and do not identify callers or prove execution. First inspect the current transport, then implement ordered inference and output while qualifying isolated upstream prerequisites in parallel.
+
+
+## 2026-12-08T21:47:22Z — Select the observer transport and ordering boundary
+
+The existing primary WebSocket already multiplexes one RPC and unsolicited console text. Scheduling history emission after the awaiting coroutine resumes could reorder a reply behind a later console frame already buffered by the reader. Use an observation-only synchronous callback at the matched reply in the existing receive loop. Keep exact decimal decoding optional so normal console and Afterimage handling retain their current decoding behavior.
+
+The first valid live response or successful history reply starts the output stream, and the first history reply seeds an independent baseline. No startup history is replayed. The first live response needs no pre-baseline queue or reordering. Close or frame-limit failure on an established connection attempts a terminal gap. Protocol or query errors diagnose and exit without claiming an overlap gap. Keep one poll task and schedule the next monotonic tick from the actual send attempt, skipping elapsed ticks to avoid tight catch-up sends. The existing timeout flag may set a positive finite query deadline, with five seconds by default.
+
+
+## 2026-12-08T21:50:10Z — Verify the initial observer and released behavior
+
+The installed provisional wheel displays version 0.3.0 and lists the two public observer options. The full released regression suite passed 122 tests in 41.984 seconds against that preview. The first observer loopback run passed ten of eleven cases, including receive-order interleaving, authorization and timeout handling, and signal response under a blocked pipe. A flag-key mismatch in the preview text truncation event was identified. Standardize on `text_truncated` and re-run the focused tests against fresh installed code.
+
+The observer's two-window state machine uses command and response rows for overlap, emits suffix rows only for an unambiguous positive match, and leaves a filled baseline unmapped across ambiguous or missing boundaries. The report will retain the existing discovery counterexamples. Next complete validation and the real product qualification probes before building the exact candidate artifacts.
+
+
+## 2026-12-08T21:53:24Z — Freeze the candidate and record preview setbacks
+
+The updated installed preview passed 28 focused checks in 15.618 seconds. Further mock runs confirmed both history deadlines, signal exit with a full pipe, and clean delivery of queued observations after a peer close. Text masking now scans the original credential matches and emits only complete visible pieces within the excerpt budget, rather than allocating a redacted copy of an entire frame. Its large repeated-secret control and all 18 state tests passed.
+
+The stable-pair preview recovered all 72 eligible command observations across three phases below the lag target. A fixture expected a raw newline in a text event and timed out on Klipipe's intentionally visible escape. Correcting the fixture preserved the full-multiline assertion, and the next preview passed the stable scenarios. Use only the exact candidate runs for final metrics. The disposable runner retains the original isolation guard and supports both pinned and stable upstream modes.
+
+
+## 2026-12-08T21:56:16Z — Verify both installed distributions and pinned upstream
+
+Built wheel and sdist from the exact `ed7ce1142d0115ab967b396689e67e5b38708a0d` Git archive. All ten runtime modules and the license match the source and both installed environments. The wheel RECORD validates all 16 entries. The pristine sdist comparison verified 61 tracked files. Help and version, dependencies, and all four shipped Afterimage transcripts passed in both installs. The full suites passed 152 tests each on Linux x86-64 CPython 3.11.18 (wheel, 78.119 s) and 3.14.4 (sdist, 87.176 s).
+
+The exact wheel passed the pinned upstream suite, including the slow poll, concurrent and interrupted submissions, alternate ingress and both restarts. All 72 eligible markers were recovered with phase p95 of 943.609, 899.924 and 934.927 ms. The exact stable run is in progress. A separate one-CPU affinity run will characterize a constrained software fixture if available. Native low-powered and hosted qualification remain outside local evidence.
+
+
+## 2026-12-08T21:58:08Z — Complete exact-wheel simulator and constrained runs
+
+Pinned and named stable upstream suites both exited 0 using the exact wheel and exact fixture revision. Stable recovered 24/24 markers in each phase, with p95 of 948.656, 901.570 and 932.865 ms. Both exercised submission paths, queued and interrupted calls, separate live responses, slow history, rollover, isolated Klippy restart and a terminating Moonraker disconnect. The supplemental private one-CPU x86-64 run repeated all phases below 1.5 seconds and measured active CPU and RSS. It does not qualify native low-powered hosts.
+
+The first report-generation pass treated the separate wheel provenance JSON line as a measurement record. The corrected generator reads only records carrying a case field, and the shared report omits raw provenance paths. The sanitized report records timings, bytes, process overhead, package SHA-256s and review targets. Next verify Drive delivery and open a draft against unchanged main.
+
+
+## 2026-12-08T21:59:06Z — Verify report delivery and prepare owner review
+
+Drive readback verified the sanitized Markdown in the authorized Klipipe folder, 11,920 bytes with SHA-256 `5bb87d7869f600a021330d63651dc9797f0ac1754af55319b2105d4880405099`. The documentation follow-up adds only the report and journal. The tested implementation, fixtures, and package provenance remain at `ed7ce1142d0115ab967b396689e67e5b38708a0d`. Publish only the feature branch and an open draft that references #7. Hosted CI, independent review, native low-powered qualification, and promotion remain pending.
+
+
+## 2026-12-08T23:32:00Z — Open independent observation remediation
+
+The clean feature worktree, SSH remote and open draft PR #17 agree at `b93190e54a2c80894f85ad147354e8de7d9aeaf7`. Main is still the v0.2.0 baseline `75aa51afe4e140df8cb73b9b92bb16635abaf67f`. The previous tested product commit `ed7ce1142d0115ab967b396689e67e5b38708a0d` has the expected tree. The historical discovery branch and existing main worktree changes remain in place. All four canonical references resolved.
+
+The seven observations govern this remediation. Retrieve the complete independent review and journal, and verify the evidence ZIP and internal manifest before relying on its contents. Then isolate transport and verification work from the documented observation contract. The bench is limited to disposable loopback and software-MCU environments.
+
+
+## 2026-12-08T23:34:35Z — Verify review evidence and choose scoped transport fixes
+
+Read the full review, journal, qualification and feasibility reports. The ZIP SHA-256 matches `e334a77604ca6302ab0aabe72a4549bb79418e215c18e1187fe158a2244f33ac`. ZIP CRC and paths checked out. The manifest matches all 57 non-manifest files. Its own listed self-digest is stale, and three other entries are directory markers. Archive bytes and member payloads were verified, but the manifest self-entry could not be verified. Read the five Python scripts as text and did not execute them. We will independently measure the loopback flood.
+
+Disable compression at the direct handshake, retain the frame and output limits, and reuse the first ordinary decode to classify the frame and match its ID. Decode the successful matched history reply again with Decimal, before later notifications are emitted. Leave unrelated notifications and rejection payloads on ordinary decoding. A second pass on bounded matched history is preferable to imposing Decimal cost and failure modes on every notification.
+
+An established observer marks fatal history, protocol and RPC failures with one payload-free terminating gap. A denied HTTP upgrade never establishes a session and remains stderr-only. After upgrade, a rejected history authorization emits only the generic terminal marker and generic stderr. Independent live notifications retain their wire order. Use the existing output priority and signal exit paths, and share the snapshot-safe bounded RPC diagnostic for non-authorization rejections.
+
+
+## 2026-12-08T23:37:04Z — Verify preview fixes and freeze the remediation candidate
+
+The installed preview passed 37 focused observations in 25.449 seconds. The baseline negotiated compression in all five direct CLI modes and failed after the unrelated extreme-exponent frame. The preview refused the extension in those same five modes. Terminal-event ordering, RPC rejection masking, exact matched decimals, the clipped-source redaction flag and the empty-to-full ambiguity are covered by deterministic tests.
+
+The in-house baseline stress reproduced a sampled 131,684 KiB peak and 4.732-second SIGTERM exit during compressed text flood to /dev/null. A comparable old-wheel no-compression control reduced its peak to roughly 30 MiB and signal time to about 1.07 seconds. The committed standalone loopback probe separates empirical RSS and latency checks from cross-platform tests. The exact-wheel simulator verifier matched ten baseline package files, rejected an altered source package and rejected an incorrect digest before startup. Next build and test the exact remediation revision and run all simulator and flood conditions.
+
+
+## 2026-12-08T23:39:43Z — Verify exact flood limits and the pinned bench
+
+The exact candidate wheel and sdist built from `1f441840e7cbe8a35df021cc4d06c34a7b595e12`. Package metadata, byte-for-byte installed source modules and license, help/version, and four Afterimage transcripts passed in the fresh environments. Full CPython 3.10 and 3.14 suites are running.
+
+In the exact deflate-capable-peer stress run, the client offered and negotiated no extension. Text observation sent to /dev/null exited after SIGTERM/SIGINT in 1.059/1.058 seconds, at 30,568/30,836 KiB sampled RSS. All nine cases passed. Held stdout produced bounded buffer failure, exit 1 in 5.962 seconds, and preserved the signal exit paths. The original compressed baseline on the same fixture took 4.752/4.790 seconds at 131,776/131,840 KiB. The pinned upstream exact-wheel bench passed 72/72 with p95 of 936.438/897.038/922.665 ms. The stable and constrained runs follow serially.
+
+
+## 2026-12-08T23:42:40Z — Complete the three exact-wheel upstream runs
+
+Pinned, named stable, and pinned single-CPU runs of the committed installed-wheel launcher completed successfully. Each checked the archived and installed package bytes before startup. They recovered all 216 markers across nine phases, with p95 from 895.056 to 949.145 ms. The constrained run verified inherited affinity for the probe, CLI and Moonraker. The same semantic ingress, delay, rollover and restart checks passed in all three. The source-install smoke on the historical candidate passed separately. This is isolated x86-64 evidence rather than native embedded-host qualification.
+
+The exact wheel passed 159/159 on CPython 3.10.22 in 150.027 seconds and the exact sdist passed 159/159 on CPython 3.14.4 in 88.299 seconds. The unchanged released suite is progressing on the exact Python 3.10 wheel. The original qualification record now has a historical provenance clarification without changing its measurements. Next complete the released-suite tally, verify the final sanitized report bytes on Drive, and update the existing draft.
+
+
+## 2026-12-08T23:44:22Z — Finish the released-suite regression and prepare delivery
+
+The unmodified v0.2.0 regression suite passed 122/122 in 98.320 seconds against the exact candidate wheel on CPython 3.10.22. The sanitized qualification report compiles the exact build digests, measured upstream and flood tables, architecture limits and finding dispositions. The retained reviewer ZIP has a mismatched manifest self-digest, while the archive digest and all 57 payload digests match. Next verify the uploaded report bytes and update the existing draft with the qualified candidate.
+
+
+## 2026-12-08T23:44:46Z — Verify report delivery and prepare the documentation commit
+
+The report was uploaded as Markdown to the Klipipe Drive folder using the designated Techbenders account. Independent metadata readback verified the destination parent, 15,744 bytes, and SHA-256 `42cc7a0061164b6f0b741733281a7382d03fc2fe4402a0e1a334aaa823577612` against the local report. SSH readback still shows the expected pre-push feature head and released main. The workflow is manual-only. Next publish the documentation commit with the qualified product ancestor, then verify PR #17 and preserve Issue #7 open. Hosted and native low-powered qualification remain pending.
+
+
+## 2026-12-09T12:42:08Z — Isolate the WP1 macOS CI failure
+
+Opening record after read-only triage. The remediation worktree starts at frozen PR #17 head `b03c46084ef0f8fe8def960ceb5759c06712c62d`. Released main, PR #21 and PR #22 matched the authorized identities. The existing dirty primary and records worktrees were left alone. All four canonical engineering references were retrieved.
+
+The full seven-job log archive for [run 48301217902](https://github.com/danielbrownjr/klipipe/actions/runs/48301217902) shows six Linux successes and a single macOS assertion failure after 159 tests. The failed subtest ran interactive stdin from the null device and omitted the child's stderr. No Node.js action-runtime deprecation warning appeared in the seven logs or check annotations. The macOS job emitted an ARM64 queue-capacity notice.
+
+Apple XNU character-device filter rules and CPython 3.15.2 kqueue registration identify EINVAL as the expected failure path for the null device. A loopback probe against the retained WP1 wheel reproduced exit 1 and the local I/O diagnostic when injecting EINVAL specifically at null stdin registration. Native Linux null stdin and the explicit empty-pipe control both exited 0. All three connections sent only the authorization probe, declined deflate, and closed with WebSocket code 1000. The initial probe launch used a nonexistent module entry point and the first empty-pipe control left its writer open. Both fixture mistakes were corrected before recording the comparison. The original hosted stderr and native errno remain unobserved.
+
+The correction will recognize EINVAL only for the actual null character device, using an immediate read to preserve normal EOF and descriptor error behavior. Changing the compression fixture to a pipe would avoid exercising this valid invocation. Catching EINVAL for other inputs could turn a selector failure into a blocking read. Next establish a deterministic negative regression and verify the narrowed correction with the original compression matrix.
+
+
+## 2026-12-09T12:43:19Z — Confirm the selector regression and scope the candidate
+
+The new focused tests against the retained wheel reproduced one read-side EINVAL and one write-only errno mismatch. The closed-writer pipe preserved EINVAL. With the correction, null input reads EOF, write-only null input reports EBADF and pipe EINVAL still propagates. Both focused tests passed from the corrected source. The existing five-mode compression test retains its requests, exit statuses and extension assertions and now includes stderr when an exit assertion fails.
+
+The Soundwave evidence ZIP passed CRC and all 28 manifest payload checks, and its report matched the separately retrieved report bytes. It covers the original exact wheel on native Linux ARM64 and records 216/216 eligible markers across nine phases. Observation and follow return before interactive input is constructed. The candidate changes one runtime module at the stdin readiness boundary. Runtime and package identity will be checked explicitly before relying on that path distinction for prior qualification.
+
+Next build from the committed source archive, test the installed wheel and sdist, and retain the new artifacts separately from the original exact distributions.

@@ -6,13 +6,13 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidStatus, InvalidURI
 from websockets.frames import CloseCode
 
-from .errors import ClientError
+from .errors import ClientError, TransportClosed
 from .protocol import console_text, decode_message, encode_request, response_id, response_result
 
 MAX_MESSAGE_BYTES = 2**20
 
 
-def closed_error(exc: ConnectionClosed, *, may_have_sent: bool = False) -> ClientError:
+def closed_error(exc: ConnectionClosed, *, may_have_sent: bool = False) -> TransportClosed:
     if exc.sent is not None and not exc.rcvd_then_sent:
         if exc.sent.code == CloseCode.MESSAGE_TOO_BIG:
             message = f"incoming Moonraker WebSocket message exceeded {MAX_MESSAGE_BYTES} bytes"
@@ -25,7 +25,7 @@ def closed_error(exc: ConnectionClosed, *, may_have_sent: bool = False) -> Clien
         message = "Moonraker peer closed the WebSocket"
     else:
         message = "Moonraker WebSocket connection ended without a close frame"
-    return ClientError(message, may_have_sent=may_have_sent)
+    return TransportClosed(message, may_have_sent=may_have_sent)
 
 
 class DirectConnection(connect):
@@ -37,17 +37,18 @@ class DirectConnection(connect):
 
 class Moonraker:
     def __init__(self, url: str, headers: dict[str, str], connect_timeout: float,
-                 on_console: Callable[[str], None] | None):
+                 on_console: Callable[[str], None] | None, *, exact_reply_floats: bool = False):
         # The transport can log handshake headers at DEBUG level.
         logger = logging.Logger("klipipe.transport")
         logger.addHandler(logging.NullHandler())
         self.connection = DirectConnection(
             url, additional_headers=headers, open_timeout=connect_timeout,
-            close_timeout=1, max_size=MAX_MESSAGE_BYTES, proxy=None,
+            close_timeout=1, max_size=MAX_MESSAGE_BYTES, proxy=None, compression=None,
             happy_eyeballs_delay=0.25, logger=logger,
         )
         self.on_console = on_console
-        self.pending: tuple[int, asyncio.Future] | None = None
+        self.exact_reply_floats = exact_reply_floats
+        self.pending: tuple[int, asyncio.Future, Callable[[object], None] | None] | None = None
         self.show_console = True
         self.stop_console_at_reply = False
 
@@ -74,13 +75,22 @@ class Moonraker:
     async def _read(self):
         try:
             while True:
-                message = decode_message(await self.socket.recv())
+                frame = await self.socket.recv()
+                message = decode_message(frame)
                 identifier = response_id(message)
                 if self.pending is not None:
-                    request_id, reply = self.pending
+                    request_id, reply, on_result = self.pending
                     if request_id == identifier and not reply.done():
+                        if self.exact_reply_floats and "result" in message and "error" not in message:
+                            # Notifications and rejected RPCs keep ordinary decoding.
+                            # Release the first object before decoding this history reply exactly.
+                            del message
+                            message = decode_message(frame, exact_floats=True)
                         if self.stop_console_at_reply:
                             self.show_console = False
+                        if on_result is not None:
+                            # Process before later console frames already buffered by recv().
+                            on_result(response_result(message))
                         reply.set_result(message)
                         continue
                 if self.show_console and self.on_console is not None:
@@ -91,14 +101,15 @@ class Moonraker:
             raise closed_error(exc) from None
 
     async def call(self, request_id: int, method: str, params: dict, timeout: float | None,
-                   *, stop_console_at_reply: bool = False):
+                   *, stop_console_at_reply: bool = False,
+                   on_result: Callable[[object], None] | None = None):
         if self.reader.done():
             self.reader.result()
         if self.pending is not None:
             raise RuntimeError("only one Moonraker RPC may be outstanding")
         request = encode_request(request_id, method, params)
         reply = asyncio.get_running_loop().create_future()
-        self.pending = (request_id, reply)
+        self.pending = (request_id, reply, on_result)
         self.stop_console_at_reply = stop_console_at_reply
         exchange = asyncio.create_task(self._exchange(request, reply))
         try:
