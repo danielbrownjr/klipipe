@@ -690,6 +690,147 @@ The unmodified v0.2.0 regression suite passed 122/122 in 98.320 seconds against 
 The report was uploaded as Markdown to the Klipipe Drive folder using the designated Techbenders account. Independent metadata readback verified the destination parent, 15,744 bytes, and SHA-256 `42cc7a0061164b6f0b741733281a7382d03fc2fe4402a0e1a334aaa823577612` against the local report. SSH readback still shows the expected pre-push feature head and released main. The workflow is manual-only. Next publish the documentation commit with the qualified product ancestor, then verify PR #17 and preserve Issue #7 open. Hosted and native low-powered qualification remain pending.
 
 
+## 2026-12-09T00:03:59Z — Open Supersprint WP2 and preserve WP1
+
+The owner supplied the complete continuation for WP2–WP5. Released main is `75aa51afe4e140df8cb73b9b92bb16635abaf67f` and local and remote observation refs are frozen at `b03c46084ef0f8fe8def960ceb5759c06712c62d`. WP2 starts in a separate qualification worktree. The WP1 product tree matches the supplied identity. Main has a pre-existing ignore edit and two archives. These stay in place. Scope is qualification and reproducibility, output-drain evidence and targeted fixes if justified, and historical release provenance. Local loopback and software-MCU fixtures are in scope. Physical-host qualification and hosted CI dispatch are outside this work.
+
+
+## 2026-12-09T00:05:39Z — Verify release evidence and identify native qualification gaps
+
+The four canonical references resolved. Issue #12 contains the contributor’s matrix/recorder proposal and the owner’s approval of hosted native ARM64. The PR and fork inventory has no implementation of that proposal available to integrate. The owner’s ARMv7 smoke remains partial evidence. This worktree has no authorized native ARM target. Use explicit operator provenance to separate native, emulated and unknown reports.
+
+SSH readback verified both historical tag targets. Fresh downloads of all six v0.1.1/v0.2.0 release assets matched their published sizes and digests and the qualified local bytes. The seven v0.1.1 job records match the expected candidate and succeeded, and the promoted tree equals the qualified tree. Retain the failed earlier Darwin run and mark the later hosted and owner evidence separately. Issue #7 confirms the owner-observed cross-client response and silent-command limitation. Next update install guidance and run the new qualification and drain fixtures.
+
+
+## 2026-12-09T00:07:35Z — Preserve the historical evidence and preflight exact builds
+
+The historical installation/evidence changes are checkpointed at `57fe25e26cab2eed19cf12fe316ef5ff443a4931`. A disposable install of the downloaded v0.2.0 wheel reported `klip 0.2.0` and passed the dependency check. Downloaded v0.1.1 job logs contained seven 92-test totals and no matched Node runtime deprecation warnings. The exact-build preflight initially failed offline because the copied cache did not index websockets 16.0 for this interpreter. A pinned, isolated cache fill restored the missing dependency. The pinned upstream output probe started from the verified source revisions with private namespaces. The focused new drain tests passed on previously qualified distributions. The larger local benchmark and recorder tests are in progress.
+
+
+## 2026-12-09T00:08:27Z — Record the upstream drain and resource results
+
+The pinned software-MCU run passed on `57fe25e26cab2eed19cf12fe316ef5ff443a4931`. It verified private namespaces and delivered 4,096 ordered records through each of a pipe and file with a completed result, alongside the previous partial execution, authorization and shutdown probes.
+
+All 36 synthetic benchmark verdicts passed across 12 workloads using the retained exact WP1 wheel. The raw matrix records its digest, timing, CPU, RSS and application bytes. The live-response p95s include 1.81 ms for low-rate follow, 1.98 ms for low-rate metadata, 4.87 ms for low-rate text and 2.42 ms across three observers. A paced reader reached 1,033.71 ms. These are local live-response measurements. Prior history polling measurements remain separate.
+
+The focused drain tests passed on both previously qualified installations. With a deliberately tiny progressing pipe reader, three Linux runs hit the existing write-granularity limit and preserved the known RPC result in stderr with an incomplete-output disclosure. This is a documented cutoff, so no runtime change follows from WP2. Next freeze the exact qualification checkpoint and run its installed suite.
+
+
+## 2026-12-09T00:11:04Z — Verify exact WP2 artifacts and repeat the benchmark
+
+Exact archived input is `c8b4bc26c8ab818316a824b4583bc3574f7cc49c`. Both built artifacts installed and matched all ten archived runtime modules, dependency metadata, license and CLI identity. The first installed verifier attempted to import Python 3.11’s tomllib on 3.10 because it was originally written for the 3.12 simulator. Direct standard-library verification passed in both installed environments. WP2’s wheel and sdist SHA-256 digests are `03a7eeaf47ec7c7413bd1f8a9fd86924e6006e604d18eb9b2d3ab5de8370b330` and `81fc4abd843bb9bbd1738ca960246b556927a59df6647ebc6b59dd077c51f6e6`.
+
+The stricter repeated benchmark completed 36/36 with process exit zero. The first matrix had a successful final record, but its zsh wrapper failed on a reserved variable. The second run is the report basis. Standalone recorder tests passed on both Python floors and the disposable pip smoke verified archive provenance. Full suites are running on both WP2 installations.
+
+
+## 2026-12-09T00:11:30Z — Close the WP2 qualification checkpoint
+
+Both exact installed suites passed 172/172. The CPython 3.10.22 wheel took 79.147 s, and the CPython 3.14.4 sdist took 84.004 s. Drive readback verified the 8,047-byte WP2 report and its SHA-256 `4b4331b640aa58c3028cb0f94da94f4d19858549b67fecd0837ad57b4ac4c7a4` in the designated Klipipe folder. Native ARM64 and full ARMv7 qualification remain open. The WP2 draft stacks on the frozen observation head. Next make a separate terminal-hardening checkpoint for WP3.
+
+
+## 2026-12-09T00:12:04Z — Open Supersprint WP3 terminal hardening
+
+WP2 draft #18 is open and verified on `feature/qualification-infrastructure` at `5eba2f64051d6730128031d337ac2c454cd717b0`. WP3 starts at that exact stacked revision. Issues #11 and #13 define terminal-owned stderr diagnostics and narrow help. Preserve raw console stdout, JSON and redirected diagnostics and the existing parser’s accepted abbreviations. Use the existing draining PTY harness as the cross-platform baseline. This checkout has Linux PTYs but no authorized native Darwin executor.
+
+
+## 2026-12-09T00:13:04Z — Measure inherited help behavior and define terminal boundaries
+
+Against the installed WP2 wheel, help at 12, 16 and 20 columns had 35, 26 and 10 over-width rows respectively. At 24 through 120 the tested help fit. In an 80-column PTY the already accepted abbreviated override selected desktop help, while its full spelling selected compact help. Missing terminfo and NO_COLOR kept every sample plain. WP3 will preserve full option tokens on very narrow screens, including tokens wider than the screen, and keep the existing option parser’s meanings.
+
+The existing PTY fixture drains the master while reaping the controlling-terminal process. The historical Darwin failure and XNU drain path remain the portability evidence. WP3 will keep safe terminal diagnostic representation independent of stream destinations and color. None of the source checks substitutes for native macOS execution.
+
+
+## 2026-12-09T00:14:08Z — Reproduce the diagnostic issue on the released terminal path
+
+The installed WP2 wheel returned exit 5 for a synthetic rejected command with stdout empty. Its human terminal stderr contained the supplied carriage return, newline and bidirectional isolate as active characters. The existing safe snapshot/observation rejection renderer already bounds and escapes its excerpts. WP3 will make the two otherwise raw matched-RPC diagnostic paths safe on human tty stderr, retaining existing redirected and JSON behavior. Reflow changes stay in help presentation. Python argparse’s default supports unique option prefixes, and the existing parser remains authoritative.
+
+
+## 2026-12-09T00:16:10Z — Freeze terminal hardening for installed verification
+
+The narrower help and existing terminal tests passed 22/22 on the CPython 3.10 preview. Applying the new checks to the WP2 baseline reproduced eight subtest failures. The seven diagnostic PTY cases passed on the preview, including redirected and terminal stderr comparison in JSON mode and unchanged serialized fallback. The diagnostic renderer follows the actual stderr tty even with JSON output, while styling still remains off in JSON mode. Freeze the exact source and build fresh wheel and source distributions.
+
+
+## 2026-12-09T00:17:45Z — Verify candidate rendering and installed metadata
+
+At exact product `de3e3b5741f5e4a3f8f7a51c8d21f785505fffc9` the 12/16/20-column sample overflows dropped to 4/2/1 intact option tokens, with zero overflow at 24 through 120. The abbreviation and full spelling now select the same compact help at 80 columns. A matched error displays the CR, LF and Unicode isolate as printable escapes with the same exit 5 and empty stdout. A separate 67-check CPython 3.14 editable PTY/CLI run passed. Build digests, dependency checks, installed license and module bytes passed. The exact installed suites now include all new coverage.
+
+
+## 2026-12-09T00:18:26Z — Close the WP3 qualification checkpoint
+
+The exact wheel passed 183/183 in 91.170 s on CPython 3.10.22, and the exact sdist passed 183/183 in 99.787 s on CPython 3.14.4. Drive readback verified the 4,363-byte report under Klipipe with SHA-256 `25624092efb2b693ce7f3790c71fcc738e6e0af0d35a3916a436cc7f3c5d9bd4`. Native macOS and ARM were not used. WP3 targets the exact WP2 draft head, and the forthcoming editor belongs on a further separate branch.
+
+
+## 2026-12-09T00:19:03Z — Open Supersprint WP4 interactive editing
+
+WP3 draft #19 was verified against the exact stacked base. WP4 begins at `7afb8a85b4b165bf5bc2ce22f5f29ebb54f15db2` on a separate branch for issues #8 and #9. The existing tty line discipline is a useful fallback, but cannot expose and redraw an unfinished line. Standard readline wrappers own the terminal or block, and do not offer a portable asyncio redraw contract. Use a small explicit key and draft model with bounded session history, coupled to the existing selector and a coordinated tty writer. Redirects, JSON, unsupported terminal capabilities, and streams on different devices retain the existing path. No persistent history or completion is in scope.
+
+
+## 2026-12-09T00:24:56Z — Assemble the editor, ordered terminal output and adversarial fixtures
+
+The pure editor passed nine focused checks on both Python versions, including 4,200 seeded reference operations. Maximum history is 100 entries and 64 KiB of UTF-8 payload, and an active draft is bounded at 16 KiB. The editor retains a separate unfinished draft and allows modifying recalled copies. Recognized terminal controls navigate, unsupported replies are consumed, and transactional single-line paste cannot submit. The selector integration reads UTF-8 incrementally and sends only explicit lines through the existing execution path.
+
+A bounded common writer orders redraw on the stderr descriptor and raw broadcasts on stdout when both descriptors share the editor tty. Terminfo gates the feature. The viewport scrolls horizontally and estimates display cells, leaving the submitted value unchanged. The pinned source baseline passed upstream startup and one explicit command, then failed at the intended absent-redraw assertion. The new mock PTYs reproduced that behavior on WP3 and provide separate script-byte, signal and restoration checks. Next run the integrated candidate and correct discrepancies before freezing.
+
+
+## 2026-12-09T00:27:38Z — Freeze the editor after the malformed-input correction
+
+Initial integrated model and PTY tests passed 19/19. A new byte-order test then found that decoding an entire terminal read rejected a prior valid Enter when a malformed line followed it in the same read. The old canonical path submitted the valid first line. The editor now decodes incrementally with a surrogate marker and raises at the actual invalid byte, in input order. The same-write test confirms earlier valid commands are submitted exactly once and later commands are withheld on failure.
+
+The final preview passed 29/29 in the combined new and retained PTY group on 3.10.22 and 11/11 new PTY checks on 3.14.4. The tty attributes and bracketed-paste markers are checked after EOF, peer loss, SIGINT, SIGTERM, SIGHUP and SIGQUIT. The source checkpoint includes the pinned exact-wheel editor simulator probe. Next build both provisional v0.4.0 artifacts, run the full installed suites, and execute the pinned positive probe.
+
+
+## 2026-12-09T00:29:38Z — Qualify the exact provisional v0.4.0 wheel on pinned upstream
+
+The exact wheel and sdist both installed, reported v0.4.0 and matched all twelve archived package modules, license, dependencies and entry point. The wheel SHA-256 is `302adb5389cfbcd4a9394924ef0427b9cdcc3234584f59e526661bbcb245b1dd`; the sdist is `52278832131b4bdc8b0b0bc771142992c865068c6f35818cf113f9eb6e3b0376`.
+
+The pinned exact-wheel software-MCU editor probe passed from 00:28:00 to 00:28:20 UTC after independently checking the private namespaces. It verified one authorization probe, an independent broadcast, restored draft and history, three distinct explicit G-code submissions with their matching replies, then Ctrl-D exit 0 and restored terminal attributes. The previous WP3 source was a failing redraw control. The unchanged v0.2.0 suite was verified against 68 archived files and passed 122/122 in 51.674 s on the exact WP4 wheel.
+
+
+## 2026-12-09T00:30:06Z — Preserve an interrupted wheel-suite attempt and retry
+
+The 3.14.4 sdist passed the full suite, 203/203 in 108.496 s. The simultaneous 3.10.22 wheel test process ended with status 143 during an unchanged resize test and did not report a suite verdict. No failing assertion or cause was observed. Retain that partial log and repeat the exact wheel run by itself with the same suite and artifact. The earlier focused PTY run and released-suite run passed on 3.10.22.
+
+
+## 2026-12-09T00:32:09Z — Close the WP4 qualification checkpoint
+
+The exact serial wheel retry passed 203/203 in 92.109 s, matching the sdist's 203/203 in 108.496 s. The earlier interrupted wheel run remains recorded separately. Drive readback verified the 6,459-byte report and SHA-256 `00a2d35603851211e4123e3da266e86996d4f71425129ffbf91fd95eec7b73f8`. The v0.4.0 artifacts are provisional and unpublished. WP4 requires independent editor review and hosted/native platform gates. Next investigate read-only completion separately, without modifying its product implementation.
+
+
+## 2026-12-09T04:44:24Z — Open foundation remediation
+
+Verified local and GitHub heads for main, PRs #17–21, the stacked bases, and the seven existing hosted runs. Main retains its pre-existing ignore edit and untracked archives. WP1 and WP6 are outside this change. The four current canonical notes were available. Retrieved the consolidated review, WP2–WP5 individual reviews and review journal. The review ZIP SHA-256 is db9c719e3e0747db99a258f1b3c851e68d2855acc2adf998c1c425b10ce3cba9 and all 46 payloads match the manifest. The original WP5 objects exist locally in their reported parent order. WP2 and WP3 paths are being prepared separately, with integration into WP4 in stack order. The parser has an independent model and PTY acceptance path. The writer work will retain its byte and batch bounds and avoid redrawing for individual broadcasts.
+
+
+## 2026-12-09T04:51:32Z — Integrate provenance and safe terminal output
+
+WP2 f2b06fd left production unchanged. Exact installed suites passed 173/173 for wheel on 3.10.22 and sdist on 3.14.4. WP3 75be327d incorporates WP2 and passed 189/189 on both rows. WP4 incorporates those heads and parser 902e274. A shell test initially mistook Bash readline character mode for Klipipe's termios. With only Bash's line editor disabled, native Bash job control on a Linux PTY verified Ctrl-Z, cooked background mode, no writes to the shell prompt, foreground redraw, ordered broadcasts, and one explicit submission with the original draft cursor. The prior pause probe reproduced the editor's short-output loss while canonical survived in the exact original WP4 wheel. WP5's original bundle independently verifies in a disposable repository. A maintainer rerun of both original software-MCU pairs observed the documented catalog and authorization behavior without a script RPC. Formal independent repetition is still pending.
+
+
+## 2026-12-09T04:55:32Z — Preserve negative overflow and harness trials
+
+Exact preliminary ee4bd974 artifacts passed released compatibility, both software-MCU editor profiles, the review's reference-model differential of 180,000 operations, and the nine WP1 flood workloads. Their full installed suites reproduced 11 terminal identity errors caused by an added argument reaching a fixture that bypasses exec; a direct correction demonstrated all eight identity methods pass. The default fixture is now unchanged, with a separate invocation shape for the Bash test. A paired pressure run also disproved intact overflow output on the preliminary candidate: independent stderr cleanup placed ESC paste reset inside a retained console record in two of three repetitions. The corrected cleanup uses reserved bytes in the ordered writer and permits the ordinary drain. The working-tree focused repeat passed 36/36, including strict byte-cap ordering, exact terminal modes and synthetic held-output checks. Preserve preliminary artifacts and logs and qualify new exact builds.
+
+
+## 2026-12-09T04:59:05Z — Synchronize the byte-cap test with actual cleanup
+
+Exact 8d0f7de runtime passed six held-reader trials (58,000 intact records), three byte-cap recovery trials with mode reset after the complete ordered prefix, and the bounded unavailable-reader control. Both isolated exact-wheel editor pairs, both released compatibility installs, the 180,000-operation independent model, and nine observation/follow flood workloads passed. One 3.10 wheel full-suite run instead timed out in the new overflow test. The server send loop can finish while frames are still in the transport, so allowing the reader to resume at that boundary can prevent the required overflow. The 3.14 source-distribution suite completed 221/221. The fixture now waits for actual child termios restoration before resuming its PTY reader. Six focused runs passed across both exact installed runtimes. This checkpoint changes test synchronization only. Retain prior evidence, rebuild and qualify the synchronized test candidate.
+
+
+## 2026-12-09T05:01:53Z — Extend foreground ownership to retained type-ahead
+
+A focused negative model against the exact c66eced installation closed the foreground gate with one already decoded command in memory. It still released that line to the session if an earlier request completed while the job was backgrounded. The terminal read gate is now also checked before consuming buffered text. The regression preserves the exact line and releases it only after foreground returns. All 17 focused editor tests passed, including real Bash and the corrected byte-cap synchronization. The WP5 bundle and repeat specification were uploaded and independently verified by folder, size and digest.
+
+
+## 2026-12-09T05:05:01Z — Fix a latent timestamp collision in a comparison fixture
+
+The exact 0cef282 sdist passed 222 cases and both released compatibility rows passed 122. Its wheel hit a latent snapshot test collision: a global numeric replacement also rewrote the wall-clock timestamp when it contained the same decimal digits. The same installed wheel reproduced the failure with a fixed timestamp, and passed when the fixture replaced only the value token. The tracked regression now uses that exact timestamp and targeted replacement. This correction changes no snapshot or editor runtime bytes. Keep the original failing suite and qualify the final package revision with the deterministic fixture.
+
+
+## 2026-12-09T05:08:34Z — Seal the qualified foundation
+
+Exact final b497b6c5 wheel and sdist installed suites each passed 222/222. Both released v0.2.0 compatibility runs passed 122/122. Final artifact checksums, distribution contents and installed-module identities were checked. All 18 decompressed wheel members match the 0cef282 binary used for the dual isolated editor runs, 180,000 reference-model actions, nine flood cases and held-reader trials. The six six-second PTY cases delivered 58,000 intact records. Three true-cap cases each retained 4,036 intact ordered lines before mode reset and the failure diagnostic. A 12-second unavailable PTY confirmed bounded failure with input attributes restored. Native client, platform and hosted qualification remain separate. All three remediation refs were initially pushed independently and read back. The original stack is unchanged. WP5 and the focused assignment were verified in Drive. Next publish the evidence checkpoint and finish the verified report delivery.
+
+
 ## 2026-12-09T12:42:08Z — Isolate the WP1 macOS CI failure
 
 Opening record after read-only triage. The remediation worktree starts at frozen PR #17 head `b03c46084ef0f8fe8def960ceb5759c06712c62d`. Released main, PR #21 and PR #22 matched the authorized identities. The existing dirty primary and records worktrees were left alone. All four canonical engineering references were retrieved.
@@ -708,3 +849,12 @@ The new focused tests against the retained wheel reproduced one read-side EINVAL
 The Soundwave evidence ZIP passed CRC and all 28 manifest payload checks, and its report matched the separately retrieved report bytes. It covers the original exact wheel on native Linux ARM64 and records 216/216 eligible markers across nine phases. Observation and follow return before interactive input is constructed. The candidate changes one runtime module at the stdin readiness boundary. Runtime and package identity will be checked explicitly before relying on that path distinction for prior qualification.
 
 Next build from the committed source archive, test the installed wheel and sdist, and retain the new artifacts separately from the original exact distributions.
+
+
+## 2026-12-09T13:30:53Z — Integrate the accepted foundation onto promoted WP1
+
+Live SSH and GitHub readback agreed on promoted WP1 main `b9c1c4a2008e704d1d29cf69e231703a8a5d9fa6`, corrected WP1 and original PR heads #17–23. The accepted PR #22 tree and qualified WP4 tree matched the supplied identities. Main's existing ignore edit and two archives were fingerprinted. All four current canonical references were retrieved. The original PHASEGLASS head and base and the experimental refs were captured before integration.
+
+The original and corrected WP1 native reports and Stage A records were retrieved. Stage A's ZIP and all 11 members verified, including its exact corrected wheel and sdist. The foundation handoff and focused re-review ZIPs verified 98 and 94 entries. PR #22 descends from the reviewed WP4 implementation with a records-only delta.
+
+The exact merge-base is frozen WP1. The two conflicts were the append-only journal and `src/klipipe/cli.py`. The journal retains both parents' entries. The CLI retains the accepted foreground gate, selector wait, waiter cleanup and post-wait ownership check. WP1's errno handler is inserted only around the selector registration. It still recognizes the actual null character device, uses the same immediate read there and propagates unrelated `EINVAL`. The canonical fallback uses this method and the editor retains its existing foreground controls. Observation and follow still return before constructing input. Both original WP1 regression tests and the compression test's diagnostic addition merged automatically. Next freeze the source and qualify actual installed artifacts and affected input paths.

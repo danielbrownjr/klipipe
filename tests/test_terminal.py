@@ -27,17 +27,20 @@ WIDTHS = (24, 32, 40, 60, 80)
 HELP_FLAGS = (
     b"--allow-insecure-auth", b"--connect-timeout", b"--follow", b"--help",
     b"--host", b"--interactive", b"--json", b"--port",
-    b"--observe", b"--show-text", b"--timeout", b"--url", b"--version",
+    b"--observe", b"--raw-console", b"--show-text", b"--timeout", b"--url", b"--version",
 )
 SGR = re.compile(rb"\x1b\[[0-9;]*m")
 WAIT = 5
 INTERRUPTION = b"klip: interrupted with a request in flight (execution outcome unknown)\n"
 # Give the command a foreground controlling terminal so VINTR is exercised by
 # the kernel. The small exec shim avoids preexec_fn in the threaded test runner.
-ACQUIRE_TTY = (
+CONTROLLING_TTY = (
     "import fcntl, os, sys, termios; "
     "fcntl.ioctl(0, termios.TIOCSCTTY, 0); "
-    "os.execvp('klip', ['klip', *sys.argv[1:]])"
+)
+ACQUIRE_TTY = CONTROLLING_TTY + "os.execvp('klip', ['klip', *sys.argv[1:]])"
+ACQUIRE_PROGRAM_TTY = CONTROLLING_TTY + (
+    "os.execvp(sys.argv[1], sys.argv[1:])"
 )
 
 
@@ -143,7 +146,8 @@ async def communicate_terminal(process, master):
 
 
 @asynccontextmanager
-async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty", env=None, echo=False):
+async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty", env=None, echo=False,
+                   inspect_state=None, program=None):
     environment = os.environ.copy()
     for key in ("MOONRAKER_API_KEY", "MOONRAKER_ACCESS_TOKEN", "NO_COLOR",
                 "PYTHONPATH", "COLUMNS", "LINES"):
@@ -152,6 +156,7 @@ async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty"
     environment["PATH"] = f"{Path(sys.executable).parent}{os.pathsep}{environment['PATH']}"
     environment.update(env or {})
     master, slave = pty.openpty()
+    inspection_fd = None
     try:
         try:
             os.set_blocking(master, False)
@@ -165,8 +170,14 @@ async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty"
             modes[6][termios.VEOF] = b"\x04"
             modes[6][termios.VINTR] = b"\x03"
             termios.tcsetattr(slave, termios.TCSANOW, modes)
+            if inspect_state is not None:
+                # Restoration tests keep the line discipline alive after
+                # child exit and drain the master without waiting for its EOF.
+                inspection_fd = os.dup(slave)
+                inspect_state.update(fd=inspection_fd, initial_modes=termios.tcgetattr(inspection_fd))
+            shim = (ACQUIRE_TTY, *args) if program is None else (ACQUIRE_PROGRAM_TTY, program, *args)
             process = await asyncio.create_subprocess_exec(
-                sys.executable, "-c", ACQUIRE_TTY, *args,
+                sys.executable, "-c", *shim,
                 stdin=slave, stdout=slave if stdout == "tty" else stdout,
                 stderr=slave if stderr == "tty" else stderr,
                 start_new_session=True, env=environment,
@@ -193,6 +204,8 @@ async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty"
                     if hasattr(original_error, "add_note"):
                         original_error.add_note(f"PTY subprocess cleanup also failed: {cleanup_error!r}")
     finally:
+        if inspection_fd is not None:
+            os.close(inspection_fd)
         os.close(master)
 
 

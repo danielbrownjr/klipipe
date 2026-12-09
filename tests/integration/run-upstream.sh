@@ -4,11 +4,14 @@ set -euo pipefail
 if [[ "${1:-}" == "--help" ]]; then
     printf '%s\n' 'Usage: tests/integration/run-upstream.sh [--baseline | --afterimage | --observe | --observe-stable] [GIT_REVISION]' \
         '       tests/integration/run-upstream.sh (--observe | --observe-stable) [--wheel FILE --wheel-sha256 SHA256] [--single-cpu] [GIT_REVISION]' \
+        '       tests/integration/run-upstream.sh (--interactive-editor | --interactive-editor-stable) [--wheel FILE --wheel-sha256 SHA256] [GIT_REVISION]' \
         'Runs pinned upstream processes with a private software MCU on Linux x86-64.' \
         '--baseline accepts the missing JSON dispatch field from Sprint 2.' \
         '--afterimage checks leaked and restored macro state with portable snapshots.' \
         '--observe qualifies the installed observation CLI against pinned upstream.' \
-        '--observe-stable uses Moonraker v0.11.0 and Klipper v0.14.0.'
+        '--observe-stable uses Moonraker v0.11.0 and Klipper v0.14.0.' \
+        '--interactive-editor checks explicit submission, history and independent broadcasts on a PTY.' \
+        '--interactive-editor-stable applies the same probe to Moonraker v0.11.0 and Klipper v0.14.0.'
     exit 0
 fi
 probe=upstream_probe.py
@@ -34,6 +37,15 @@ case "${1:-}" in
         probe_args=()
         shift
         ;;
+    --interactive-editor|--interactive-editor-stable)
+        if [[ "$1" == --interactive-editor-stable ]]; then
+            klipper=c9559fa04ec6b11fb1a9a1610903546319fcf310
+            moonraker=985c1d0bbeb90bc057d34a232c9dc3b05e0c6c8d
+        fi
+        probe=interactive_editor_probe.py
+        probe_args=()
+        shift
+        ;;
 esac
 die() {
     printf '%s\n' "$1" >&2
@@ -43,15 +55,19 @@ die() {
 wheel=
 wheel_sha=
 single_cpu=0
+wheel_probe=0
+if [[ "$probe" == observe_probe.py || "$probe" == interactive_editor_probe.py ]]; then
+    wheel_probe=1
+fi
 while (( $# )); do
     case "$1" in
         --wheel)
-            [[ "$probe" == observe_probe.py && -z "$wheel" && ${2:-} == *.whl ]] || die 'Expected one wheel file for an observation probe'
+            [[ "$wheel_probe" == 1 && -z "$wheel" && ${2:-} == *.whl ]] || die 'Expected one wheel for an observation or editor probe'
             wheel=$2
             shift 2
             ;;
         --wheel-sha256)
-            [[ "$probe" == observe_probe.py && -z "$wheel_sha" && ${2:-} =~ ^[0-9a-fA-F]{64}$ ]] || die 'Expected one 64-digit SHA256 for an observation wheel'
+            [[ "$wheel_probe" == 1 && -z "$wheel_sha" && ${2:-} =~ ^[0-9a-fA-F]{64}$ ]] || die 'Expected one 64-digit SHA256 for an observation or editor wheel'
             wheel_sha=${2,,}
             shift 2
             ;;
@@ -74,7 +90,7 @@ fi
 checksum() {
     local actual
     actual=$(sha256sum < "$1")
-    [[ "${actual%% *}" == "$wheel_sha" ]] || die 'Observation wheel SHA256 mismatch'
+    [[ "${actual%% *}" == "$wheel_sha" ]] || die 'Qualification wheel SHA256 mismatch'
 }
 if [[ -n "$wheel" || -n "$wheel_sha" ]]; then
     [[ -n "$wheel_sha" && -f "$wheel" && -r "$wheel" ]] || die 'Pass both a readable wheel file and its expected SHA256'

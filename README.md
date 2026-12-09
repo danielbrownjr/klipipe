@@ -4,14 +4,14 @@
 
 ## Install
 
-Use Python 3.10 or newer on a Unix-like system. From a checkout, use either pip in a virtual environment or pipx for an isolated command. The installation can download the build backend and the single runtime dependency, `websockets`.
+Use Python 3.10 or newer on a Unix-like system. The latest published beta is **v0.2.0 Afterimage**. Download the wheel and `SHA256SUMS` from the release page. The source distribution is available there as well. The installer can download the build backend and the single runtime dependency, `websockets`. [Published v0.2.0 beta](https://github.com/danielbrownjr/klipipe/releases/tag/v0.2.0)
 
 **With pip**
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install .
+python -m pip install ./klipipe-0.2.0-py3-none-any.whl
 klip --version
 klip --help
 ```
@@ -19,12 +19,12 @@ klip --help
 **With pipx**
 
 ```bash
-pipx install .
+pipx install ./klipipe-0.2.0-py3-none-any.whl
 klip --version
 klip --help
 ```
 
-To install the published v0.2.0 beta, download its wheel or source distribution and pass the file to the installer in place of `.`. Observation is available from the provisional v0.3.0 checkout. [Published v0.2.0 beta](https://github.com/danielbrownjr/klipipe/releases/tag/v0.2.0)
+For a development checkout, run `python -m pip install .` in a virtual environment or `pipx install .` from the repository root. Cross-client observation below first appeared in the provisional v0.3.0 candidate. The interactive editor describes the provisional v0.4.0 checkout. The published v0.2.0 CLI has the response-only `--follow` mode.
 
 ## Use
 
@@ -82,15 +82,19 @@ Comparison reads two local JSON files and reports known changes and unavailable 
 | 2 | Invalid arguments, malformed snapshots, or unsupported schemas |
 | 1 | Local file or output error |
 
-The files record two observations. Other clients, delayed work, and restarts can affect the difference, and a temporary change can disappear before the second capture. [Worked simulator examples and usability exercise](docs/AFTERIMAGE.md)
+Formal three-participant usability validation remains pending. The files record two observations. Other clients, delayed work, and restarts can affect the difference, and a temporary change can disappear before the second capture. [Worked simulator examples and usability exercise](docs/AFTERIMAGE.md)
 
 ### Terminal experience
 
-Interactive sessions with terminal stdin and stderr display a KliPipe header after authorization, then use `klip> ` for input. Follow mode shows its connection header on terminal stderr. At 40 columns or fewer, the terminal uses a single startup line, a three-column `k> ` prompt, and compact help with keyboard guidance. A `~` marks a shortened destination in the compact header. The port stays visible when space permits. The active tty or tmux pane supplies the width for each new prompt. After a resize, finish the current line to see the new prompt.
+Interactive sessions with terminal stdin and stderr display a KliPipe header after authorization, then use `klip> ` for input. Follow mode shows its connection header on terminal stderr. At 40 columns or fewer, the terminal uses a single startup line, a three-column `k> ` prompt, and compact help with keyboard guidance. A `~` marks a shortened destination in the compact header. The port stays visible when space permits. The active tty or tmux pane supplies the width for each new prompt. A shared editor terminal updates on resize. On the fallback terminal path, the new width takes effect at the next prompt.
 
-The terminal handles Backspace, input echo and its configured line-clear key, typically Ctrl-U. Enter sends a line. Console text wraps at the terminal margin, preserving the full text for copying or redirection. Live broadcasts can appear while you type. Redirect interactive stdout to a file if you want to keep that pane clear, and use `--follow` in a second pane for live output.
+On a supported shared terminal, Up and Down recall commands from this session and restore an unfinished draft. Left and Right move the cursor, Home and End move to the edges, Backspace and Delete edit, and Ctrl-U clears the line. Enter submits the current text. Long drafts scroll horizontally and live broadcasts redraw the pending input. Command history stays in memory. [Interactive editor behavior and limits](docs/INTERACTIVE-EDITOR.md)
 
-When stderr is a color-capable terminal, cyan marks the session and prompt, yellow marks warnings and uncertain outcomes, and red marks runtime errors. Set `NO_COLOR=1` to use plain text. Klipipe also uses plain text with `TERM=dumb`, an unavailable terminal capability description, or redirected stderr. Help stays plain and adapts to the output terminal width. [Desktop and narrow terminal previews](docs/TERMINAL-PREVIEWS.md) Console output on stdout stays suitable for files, pipes and `tee`. The `--json` option suppresses the header, prompt and styling. Terminal input echo is controlled by the terminal itself.
+With redirected streams, JSON, `--raw-console`, or a terminal without the needed capabilities, Klipipe uses the existing input path. The terminal controls input echo and editing where available, and live broadcasts can appear while you type. Redirect interactive stdout to a file to keep that pane clear, or use `--follow` in a second pane.
+
+When stderr is a color-capable terminal, cyan marks the session and prompt, yellow marks warnings and uncertain outcomes, and red marks runtime errors. Set `NO_COLOR=1` to use plain text. Klipipe also uses plain text with `TERM=dumb`, an unavailable terminal capability description, or redirected stderr. Help stays plain and adapts to the output terminal width. On very narrow terminals, option names stay whole and may span more columns than the screen. [Desktop and narrow terminal previews](docs/TERMINAL-PREVIEWS.md) Console output on stdout stays suitable for files, pipes and `tee`. The `--json` option suppresses the header, prompt and styling. Human terminal RPC diagnostics use bounded excerpts and display control characters as escapes.
+
+When plain console stdout is a terminal, Klipipe keeps printable characters and LF line breaks and displays other control and formatting characters as escapes. Files and pipes receive the credential-masked console text, and JSON events encode that text as data. Use `--raw-console` in plain one-shot, interactive, or follow mode only when you trust the upstream console and intend to let it send control characters to your terminal. Credential masking and terminal diagnostic escaping still apply. [Terminal output boundaries](docs/TERMINAL-DIAGNOSTICS.md)
 
 ### Authentication and TLS
 
