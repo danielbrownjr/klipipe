@@ -714,3 +714,15 @@ The pinned software-MCU run passed on `57fe25e26cab2eed19cf12fe316ef5ff443a4931`
 All 36 synthetic benchmark verdicts passed across 12 workloads using the retained exact WP1 wheel. The raw matrix records its digest, timing, CPU, RSS and application bytes. The live-response p95s include 1.81 ms for low-rate follow, 1.98 ms for low-rate metadata, 4.87 ms for low-rate text and 2.42 ms across three observers. A paced reader reached 1,033.71 ms. These are local live-response measurements. Prior history polling measurements remain separate.
 
 The focused drain tests passed on both previously qualified installations. With a deliberately tiny progressing pipe reader, three Linux runs hit the existing write-granularity limit and preserved the known RPC result in stderr with an incomplete-output disclosure. This is a documented cutoff, so no runtime change follows from WP2. Next freeze the exact qualification checkpoint and run its installed suite.
+
+
+## 2026-12-09T00:11:04Z — Verify exact WP2 artifacts and repeat the benchmark
+
+Exact archived input is `c8b4bc26c8ab818316a824b4583bc3574f7cc49c`. Both built artifacts installed and matched all ten archived runtime modules, dependency metadata, license and CLI identity. The first installed verifier attempted to import Python 3.11’s tomllib on 3.10 because it was originally written for the 3.12 simulator. Direct standard-library verification passed in both installed environments. WP2’s wheel and sdist SHA-256 digests are `03a7eeaf47ec7c7413bd1f8a9fd86924e6006e604d18eb9b2d3ab5de8370b330` and `81fc4abd843bb9bbd1738ca960246b556927a59df6647ebc6b59dd077c51f6e6`.
+
+The stricter repeated benchmark completed 36/36 with process exit zero. The first matrix had a successful final record, but its zsh wrapper failed on a reserved variable. The second run is the report basis. Standalone recorder tests passed on both Python floors and the disposable pip smoke verified archive provenance. Full suites are running on both WP2 installations.
+
+
+## 2026-12-09T00:11:30Z — Close the WP2 qualification checkpoint
+
+Both exact installed suites passed 172/172. The CPython 3.10.22 wheel took 79.147 s, and the CPython 3.14.4 sdist took 84.004 s. Drive readback verified the 8,047-byte WP2 report and its SHA-256 `4b4331b640aa58c3028cb0f94da94f4d19858549b67fecd0837ad57b4ac4c7a4` in the designated Klipipe folder. Native ARM64 and full ARMv7 qualification remain open. The WP2 draft stacks on the frozen observation head. Next make a separate terminal-hardening checkpoint for WP3.
