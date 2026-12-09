@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import codecs
 import errno
 import itertools
 import json
@@ -14,16 +15,22 @@ from importlib.metadata import version
 
 from .client import Moonraker
 from .config import auth_headers, endpoint, is_cleartext_remote, positive_timeout
+from .editor import LineEditor
 from .errors import ClientError, RpcError, TransportClosed
+from .interactive_terminal import EditorTerminal, PASTE_OFF, PASTE_ON, character_input, terminal_controls
 from .observation import HISTORY_LIMIT, POLL_INTERVAL, Observation
 from .snapshot import FIELDS, PRESET, capture_modes, compare, read_snapshot
 from .streams import DIAGNOSTIC_DRAIN_TIMEOUT, INTERRUPT_DRAIN_TIMEOUT, StreamWriter
-from .terminal import columns, compact_authority, connection_label, mobile_layout, styled, supports_color
+from .terminal import (
+    columns, compact_authority, connection_label, escaped_excerpt, mobile_layout, render_console_text,
+    styled, supports_color,
+)
 
 PROBE_TIMEOUT = 5.0
 SNAPSHOT_TIMEOUT = 5.0
 OBSERVATION_TIMEOUT = 5.0
 RPC_DIAGNOSTIC_MESSAGE_CHARS = 256
+RPC_CODE_DISPLAY_CHARS = 32
 FALLBACK_MESSAGE_CHARS = 1024
 
 
@@ -33,14 +40,20 @@ class InputError(ClientError):
 
 
 class Output:
-    def __init__(self, as_json: bool, secret: str, *, mobile: bool):
+    def __init__(self, as_json: bool, secret: str, *, mobile: bool, raw_console: bool, controls=None):
         self.as_json = as_json
         self.secret = secret
         self.mobile = mobile
-        self.stdout = StreamWriter(sys.stdout, "stdout")
+        self.stdout = StreamWriter(sys.stdout, "stdout", terminal_stream=sys.stderr if controls else None)
+        self.controls = controls if self.stdout.terminal_fd is not None else None
+        self.editor_terminal = None
         self.stderr = StreamWriter(sys.stderr, "stderr")
-        self.human_terminal = not as_json and sys.stderr is not None and sys.stderr.isatty()
+        self.terminal_stderr = sys.stderr is not None and sys.stderr.isatty()
+        self.human_terminal = not as_json and self.terminal_stderr
         self.color = self.human_terminal and supports_color(sys.stderr)
+        self.safe_console = (
+            not as_json and not raw_console and sys.stdout is not None and sys.stdout.isatty()
+        )
         self.reported_failure = False
         self.reported_redaction = False
         self.interrupt_echo_line = False
@@ -58,7 +71,24 @@ class Output:
     def diagnostic(self, text: str, *, warning: bool = False, new_line: bool = False) -> None:
         prefix = styled("klip:", "33" if warning else "31", enabled=self.color)
         line_break = "\n" if new_line else ""
-        self.stderr.write(f"{line_break}{prefix} {text}\n")
+        line = f"{line_break}{prefix} {text}\n"
+        if self.editor_terminal is not None and self.failure is None:
+            self.editor_terminal.before_console()
+            self.stdout.write_terminal(line)
+            self.editor_terminal.redraw()
+        else:
+            self.stderr.write(line)
+
+    def rpc_diagnostic(self, error: RpcError, *, unknown: bool = False) -> str:
+        detail = self.redact(str(error))
+        code = str(error.code)
+        message = detail
+        if self.terminal_stderr:
+            code = escaped_excerpt(self.redact(code), limit=RPC_CODE_DISPLAY_CHARS)
+            message = escaped_excerpt(detail)
+        prefix = "execution outcome unknown: " if unknown else ""
+        self.diagnostic(f"{prefix}Moonraker RPC {code}: {message}", warning=unknown)
+        return detail
 
     def connected(self, url: str, *, following: bool) -> None:
         width = columns(sys.stderr)
@@ -119,7 +149,13 @@ class Output:
                     "console text matched the configured credential and was redacted", warning=True,
                 )
                 self.reported_redaction = True
-            self.write(masked)
+            rendered = render_console_text(masked) if self.safe_console else masked
+            if self.editor_terminal is not None:
+                self.editor_terminal.before_console()
+                self.write(rendered)
+                self.editor_terminal.redraw()
+            else:
+                self.write(rendered)
 
     async def finish(self, request_id: int, outcome: str, code: int,
                      message: str | None = None, rpc_code: int | None = None,
@@ -164,39 +200,54 @@ class InteractiveInput:
         self.buffer = b""
         self.eof = False
 
-    async def _read(self, client: Moonraker, output: Output) -> bytes:
+    @staticmethod
+    async def _wait_input(client: Moonraker, output: Output, ready) -> None:
+        await asyncio.wait((ready, client.reader, output.stdout.failed), return_when=asyncio.FIRST_COMPLETED)
+        if output.failure is not None:
+            raise output.failure
+        if client.reader.done():
+            client.reader.result()
+
+    async def _wait_foreground(self, client: Moonraker, output: Output, input_allowed) -> None:
+        while not input_allowed.is_set():
+            ready = asyncio.create_task(input_allowed.wait())
+            try:
+                await self._wait_input(client, output, ready)
+            finally:
+                ready.cancel()
+
+    async def _read(self, client: Moonraker, output: Output, input_allowed=None) -> bytes:
         loop = asyncio.get_running_loop()
-        ready = loop.create_future()
+        while True:
+            if input_allowed is not None:
+                await self._wait_foreground(client, output, input_allowed)
+            ready = loop.create_future()
 
-        def stdin_ready():
-            loop.remove_reader(self.fd)
-            ready.set_result(None)
+            def stdin_ready():
+                loop.remove_reader(self.fd)
+                if not ready.done():
+                    ready.set_result(None)
 
-        try:
-            loop.add_reader(self.fd, stdin_ready)
-        except PermissionError:
-            # Selectors such as epoll don't accept regular files.
-            return os.read(self.fd, 4096)
-        except OSError as error:
-            if error.errno != errno.EINVAL:
-                raise
-            # Darwin kqueue can reject /dev/null. Only that device is safe
-            # to read immediately here without a readiness notification.
-            device = os.fstat(self.fd)
-            if not stat.S_ISCHR(device.st_mode) or not os.path.samestat(device, os.stat(os.devnull)):
-                raise
-            return os.read(self.fd, 4096)
-        try:
-            await asyncio.wait(
-                (ready, client.reader, output.stdout.failed), return_when=asyncio.FIRST_COMPLETED,
-            )
-            if output.failure is not None:
-                raise output.failure
-            if client.reader.done():
-                client.reader.result()
-            return os.read(self.fd, 4096)
-        finally:
-            loop.remove_reader(self.fd)
+            try:
+                loop.add_reader(self.fd, stdin_ready)
+            except PermissionError:
+                # Selectors such as epoll don't accept regular files.
+                return os.read(self.fd, 4096)
+            except OSError as error:
+                if error.errno != errno.EINVAL:
+                    raise
+                # Darwin kqueue can reject /dev/null. Only that device is safe
+                # to read immediately here without a readiness notification.
+                device = os.fstat(self.fd)
+                if not stat.S_ISCHR(device.st_mode) or not os.path.samestat(device, os.stat(os.devnull)):
+                    raise
+                return os.read(self.fd, 4096)
+            try:
+                await self._wait_input(client, output, ready)
+            finally:
+                loop.remove_reader(self.fd)
+            if input_allowed is None or input_allowed.is_set():
+                return os.read(self.fd, 4096)
 
     async def line(self, client: Moonraker, output: Output) -> str | None:
         if output.failure is not None:
@@ -214,15 +265,95 @@ class InteractiveInput:
             raise InputError("interactive input is not valid UTF-8") from None
 
 
+class EditedInput(InteractiveInput):
+    def __init__(self, screen):
+        super().__init__()
+        self.screen = screen
+        self.editor = LineEditor()
+        self.input_allowed = asyncio.Event()
+        self.input_allowed.set()
+        # Preserve the order of valid complete lines and malformed later bytes
+        # even when the terminal delivers both in one read.
+        self.decoder = codecs.getincrementaldecoder("utf-8")(errors="surrogateescape")
+        self.keys = ""
+
+    async def line(self, client: Moonraker, output: Output) -> str | None:
+        line = None
+        self.screen.begin(self.editor)
+        try:
+            while True:
+                # Submitted commands can finish while the job is in the
+                # background. Hold already decoded type-ahead as well as stdin.
+                await self._wait_foreground(client, output, self.input_allowed)
+                if not self.keys:
+                    chunk = await self._read(client, output, self.input_allowed)
+                    self.keys = self.decoder.decode(chunk, final=not chunk)
+                    if not chunk and not self.keys:
+                        return None
+                for index, char in enumerate(self.keys):
+                    if "\udc80" <= char <= "\udcff":
+                        raise InputError("interactive input is not valid UTF-8")
+                    action = self.editor.key(char)
+                    if action is None:
+                        continue
+                    kind, value = action
+                    if kind == "warning":
+                        self.screen.warning(value)
+                        continue
+                    self.keys = self.keys[index + 1:]
+                    if kind == "submit":
+                        line = value
+                    return line
+                self.keys = ""
+                self.screen.redraw()
+        finally:
+            self.screen.finish(line)
+
+
+_COMPACT_OPTION = "--mobile"
+
+
+class _HelpParser(argparse.ArgumentParser):
+    def __init__(self, *, narrow_help_width: int | None, **kwargs):
+        super().__init__(**kwargs)
+        self.narrow_help_width = narrow_help_width
+
+    def format_help(self) -> str:
+        text = super().format_help()
+        if self.narrow_help_width is None:
+            return text
+        # Wrap only displayed help. Keep parser errors, redirected help, and
+        # complete option names intact even when a name is wider than the TTY.
+        width = self.narrow_help_width
+        lines = []
+        for line in text.splitlines():
+            if len(line) <= width:
+                lines.append(line)
+                continue
+            content = line.lstrip()
+            indent = " " * min(len(line) - len(content), 4)
+            wrapped = textwrap.wrap(content, width - len(indent),
+                                    break_long_words=False, break_on_hyphens=False)
+            lines.extend(indent + part if len(indent + part) <= width else part for part in wrapped)
+        return "\n".join(lines) + "\n"
+
+
 def parser(argv: list[str]) -> argparse.ArgumentParser:
     terminal = sys.stdout is not None and sys.stdout.isatty()
     terminal_width = columns(sys.stdout) if terminal else shutil.get_terminal_size().columns
     options = itertools.takewhile(lambda argument: argument != "--", argv)
-    compact = terminal and mobile_layout(terminal_width, "--mobile" in options)
+    # This option has no competing long-option prefix. argparse accepts its
+    # unique abbreviations, including when the override follows a help option.
+    forced = any(option.startswith("--") and len(option) > 2 and _COMPACT_OPTION.startswith(option)
+                 for option in options)
+    compact = terminal and mobile_layout(terminal_width, forced)
     width = max(24, terminal_width - 1)
+    narrow_help_width = max(12, terminal_width) if terminal and terminal_width < 24 else None
 
     def formatter(prog):
-        return argparse.RawDescriptionHelpFormatter(prog, width=width, max_help_position=23)
+        return argparse.RawDescriptionHelpFormatter(
+            prog, width=width, max_help_position=4 if narrow_help_width is not None else 23,
+        )
 
     def help_text(desktop, mobile):
         return mobile if compact else desktop
@@ -245,7 +376,7 @@ def parser(argv: list[str]) -> argparse.ArgumentParser:
         '  ^D exits if empty.\n'
         '  ^C disconnects.'
     )
-    command = argparse.ArgumentParser(
+    command = _HelpParser(
         prog="klip",
         usage="%(prog)s [OPTIONS]" + (" " if width >= 29 else "\n       ") + "[GCODE]",
         description=textwrap.fill(help_text(
@@ -254,6 +385,7 @@ def parser(argv: list[str]) -> argparse.ArgumentParser:
         ), width),
         formatter_class=formatter,
         epilog=help_text(examples, keys),
+        narrow_help_width=narrow_help_width,
     )
     # Python 3.14+ adds argparse coloring. Use plain help across Python versions.
     command.color = False
@@ -293,7 +425,10 @@ def parser(argv: list[str]) -> argparse.ArgumentParser:
     output.add_argument("--json", action="store_true", help="emit JSON Lines events")
     output.add_argument("--show-text", action="store_true",
                         help=help_text("include potentially sensitive text with --observe", "show observed text"))
-    output.add_argument("--mobile", action="store_true", help=argparse.SUPPRESS)
+    output.add_argument("--raw-console", action="store_true", help=help_text(
+        "allow upstream terminal controls in console text (trusted sources only)", "allow console controls",
+    ))
+    output.add_argument(_COMPACT_OPTION, action="store_true", help=argparse.SUPPRESS)
     return command
 
 
@@ -307,12 +442,10 @@ async def execute(client: Moonraker, output: Output, request_id: int, script: st
         if result != "ok":
             raise ClientError("unexpected G-code RPC result", may_have_sent=True)
     except RpcError as exc:
-        detail = output.redact(str(exc))
-        message = f"Moonraker RPC {exc.code}: {detail}"
-        if exc.execution_unknown:
-            output.diagnostic(f"execution outcome unknown: {message}", warning=True)
+        unknown = exc.execution_unknown
+        detail = output.rpc_diagnostic(exc, unknown=unknown)
+        if unknown:
             return await output.finish(request_id, "unknown", 6, detail, exc.code)
-        output.diagnostic(message)
         return await output.finish(
             request_id, "failed", 4 if exc.unauthorized else 5, detail, exc.code,
             rejected=exc.rejected_before_dispatch,
@@ -436,34 +569,137 @@ async def session(args, url: str, headers: dict[str, str], output: Output, scrip
                 raise output.failure
             return client.reader.result()
 
-        source = InteractiveInput()
         terminal = sys.stdin.isatty()
         show_prompt = terminal and output.human_terminal
         if show_prompt:
             output.connected(url, following=False)
-        exit_code = 0
-        while True:
-            if show_prompt:
-                output.prompt()
-            line = None
+        if output.controls is not None:
+            return await edit_session(client, output, ids, args.timeout)
+        return await interactive_commands(
+            client, output, ids, args.timeout, InteractiveInput(), terminal, show_prompt,
+        )
+
+
+async def interactive_commands(client, output, ids, timeout, source, terminal, show_prompt):
+    exit_code = 0
+    while True:
+        if show_prompt:
+            output.prompt()
+        line = None
+        try:
+            line = await source.line(client, output)
+        finally:
+            if show_prompt and line is None:
+                output.stderr.write("\n")
+        if line is None:
+            return exit_code
+        if line.strip():
+            code = await execute(client, output, next(ids), line, timeout)
+            if code == 5 and terminal and output.failure is None:
+                exit_code = code
+            elif code:
+                return code
+
+
+async def edit_session(client, output, ids, timeout):
+    await output.stderr.drain(maximum=DIAGNOSTIC_DRAIN_TIMEOUT)
+    screen = EditorTerminal(output.stdout, output.controls, sys.stderr,
+                            forced_compact=output.mobile, color=output.color)
+    source = EditedInput(screen)
+    loop = asyncio.get_running_loop()
+    target = None
+    restore_paste = False
+    try:
+        with character_input(source.fd) as mode:
+            running = loop.create_task(
+                interactive_commands(client, output, ids, timeout, source, True, False),
+            )
+            suspension = None
+            job_error = None
+
+            def activate():
+                mode.enable()
+                screen.resume()
+                output.stdout.pause_terminal(False)
+                source.input_allowed.set()
+
+            def fail_job_control(error):
+                nonlocal job_error
+                job_error = error
+                running.cancel()
+
+            async def suspend():
+                try:
+                    source.input_allowed.clear()
+                    off = screen.suspend() if mode.foreground() else None
+                    mode.restore()
+                    if off is not None:
+                        await output.stdout.drain(
+                            off, idle=INTERRUPT_DRAIN_TIMEOUT, maximum=INTERRUPT_DRAIN_TIMEOUT,
+                            fail_on_timeout=False,
+                        )
+                    output.stdout.pause_terminal(True)
+                    # Stop only this process. SIGSTOP also works for a foreground
+                    # session whose process group would ignore default SIGTSTP.
+                    os.kill(os.getpid(), signal.SIGSTOP)
+                    while not mode.foreground():
+                        await asyncio.sleep(0.1)
+                    activate()
+                except OSError as error:
+                    fail_job_control(error)
+
+            def stop_request():
+                nonlocal suspension
+                if suspension is None or suspension.done():
+                    suspension = loop.create_task(suspend())
+
+            def continued():
+                if (suspension is None or suspension.done()) and mode.foreground():
+                    try:
+                        activate()
+                    except OSError as error:
+                        fail_job_control(error)
+
+            loop.add_signal_handler(signal.SIGWINCH, screen.resize)
+            loop.add_signal_handler(signal.SIGTSTP, stop_request)
+            loop.add_signal_handler(signal.SIGCONT, continued)
+            output.editor_terminal = screen
+            output.stdout.write_terminal(PASTE_ON)
             try:
-                line = await source.line(client, output)
+                return await running
+            except asyncio.CancelledError:
+                if job_error is not None:
+                    raise job_error from None
+                raise
             finally:
-                if show_prompt and line is None:
-                    output.stderr.write("\n")
-            if line is None:
-                return exit_code
-            if line.strip():
-                code = await execute(client, output, next(ids), line, args.timeout)
-                if code == 5 and terminal and output.failure is None:
-                    exit_code = code
-                elif code:
-                    return code
+                for signum in (signal.SIGWINCH, signal.SIGTSTP, signal.SIGCONT):
+                    loop.remove_signal_handler(signum)
+                if suspension is not None:
+                    suspension.cancel()
+                    await asyncio.gather(suspension, return_exceptions=True)
+                output.editor_terminal = None
+                if mode.foreground():
+                    restore_paste = True
+                    output.stdout.pause_terminal(False)
+                    target = output.stdout.write_terminal(PASTE_OFF, final=True)
+    finally:
+        # Restore tty input before attempting any potentially blocked write.
+        # Terminal cleanup must follow the admitted console prefix. A separate
+        # stderr write to the same tty could land inside one of its records.
+        if target is not None:
+            await output.stdout.drain(
+                target, idle=INTERRUPT_DRAIN_TIMEOUT, maximum=INTERRUPT_DRAIN_TIMEOUT,
+                fail_on_timeout=False,
+            )
+        elif restore_paste and output.stdout.finished.done():
+            output.stderr.write(PASTE_OFF)
 
 
 async def run(args, url: str, headers: dict[str, str], secret: str, script: str,
               warn_cleartext: bool) -> int:
-    output = Output(args.json, secret, mobile=args.mobile)
+    use_editor = args.interactive and not (args.json or args.raw_console)
+    controls = terminal_controls(sys.stdin, sys.stdout, sys.stderr) if use_editor else None
+    output = Output(args.json, secret, mobile=args.mobile, raw_console=args.raw_console, controls=controls)
     loop = asyncio.get_running_loop()
     task = asyncio.current_task()
     interrupted = None
@@ -472,10 +708,15 @@ async def run(args, url: str, headers: dict[str, str], secret: str, script: str,
         nonlocal interrupted
         if interrupted is None:
             interrupted = signum
-            output.interrupt_echo_line = signum == signal.SIGINT and output.human_terminal
+            output.interrupt_echo_line = (
+                signum == signal.SIGINT and output.human_terminal and output.editor_terminal is None
+            )
             task.cancel()
 
-    for signum in (signal.SIGINT, signal.SIGTERM):
+    handled_signals = (signal.SIGINT, signal.SIGTERM)
+    if output.controls is not None:
+        handled_signals += (signal.SIGHUP, signal.SIGQUIT)
+    for signum in handled_signals:
         loop.add_signal_handler(signum, terminate, signum)
     try:
         if warn_cleartext:
@@ -486,7 +727,7 @@ async def run(args, url: str, headers: dict[str, str], secret: str, script: str,
         try:
             status = await session(args, url, headers, output, script)
         except RpcError as exc:
-            output.diagnostic(f"Moonraker RPC {exc.code}: {output.redact(str(exc))}")
+            output.rpc_diagnostic(exc)
             status = 4 if exc.unauthorized else 3
         except ClientError as exc:
             if exc is not output.failure:
@@ -507,7 +748,7 @@ async def run(args, url: str, headers: dict[str, str], secret: str, script: str,
         return 128 + interrupted
     finally:
         await output.close()
-        for signum in (signal.SIGINT, signal.SIGTERM):
+        for signum in handled_signals:
             loop.remove_signal_handler(signum)
 
 
@@ -538,6 +779,8 @@ def main() -> int:
     args = command.parse_args(argv)
     if args.show_text and not args.observe:
         command.error("--show-text requires --observe")
+    if args.raw_console and (args.json or args.observe or args.snapshot or args.compare):
+        command.error("--raw-console requires console text output")
     if args.observe and args.gcode:
         command.error("G-code arguments cannot be combined with --observe")
     if args.gcode and (args.follow or args.interactive):

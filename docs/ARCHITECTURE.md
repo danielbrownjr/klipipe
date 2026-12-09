@@ -10,6 +10,8 @@ The receive task resolves each active RPC using its numeric ID and handles `noti
 
 The parser tolerates the nonstandard numeric tokens `NaN` and `Infinity` in peer data. Matching completion still requires the typed method-specific result. Server-initiated method messages and null-ID error envelopes cannot complete a client request. Ambiguous frames such as duplicate JSON members or malformed matching replies fail the active request as unknown. The WebSocket applies a 1 MiB incoming message limit and reports when that local limit closes the transport. [JSON-RPC specification](https://www.jsonrpc.org/specification), [websockets close exceptions](https://websockets.readthedocs.io/en/16.0/reference/exceptions.html)
 
+Console text is credential-masked before presentation. For plain console stdout attached to a terminal, the renderer keeps LF boundaries and turns other nonprinting characters into visible escapes before the writer accepts the text. `--raw-console` explicitly bypasses that renderer in plain console modes. Redirected stdout carries the masked text, while JSON Lines serialize it as structured data. RPC diagnostics use a separate stderr policy. [Terminal output boundaries](TERMINAL-DIAGNOSTICS.md)
+
 `streams.py` owns one daemon worker per output descriptor and uses raw writes on a duplicate with the inherited flags. The worker accounts for bytes accepted by the operating system directly. Pending data is coalesced into chunks of at most 64 KiB, with up to 4 MiB outstanding and a further 64 KiB reserved for a result. Total output can exceed these limits when writes keep pace. On overflow, the writer retains the admitted prefix, marks the loss, and stops accepting console output. The WebSocket remains free to resolve the active RPC. Interactive mode drains through the result's byte offset before accepting another line.
 
 Normal stdout drains allow three seconds without observed write progress and twelve seconds total per drain. Diagnostics generally get one second. Unknown RPC outcomes and signal paths use a best-effort 150 ms per relevant stream. A stalled drain can leave a partial last record. On incomplete JSON output the CLI marks the result and tries stderr when stdout cannot deliver it. The human diagnostic and fallback result may be the only delivered information about a known RPC. If stdout and stderr share an unavailable destination, even that fallback may be lost. A sustained live stream below the backlog cap can still await traffic without a wall-clock deadline.
@@ -55,3 +57,23 @@ The queued G-code script endpoint and Moonraker's dedicated stop endpoint have d
 - One-shot stdin is for console scripts that fit in memory and within the server's WebSocket message limits. For long-running jobs, use Moonraker's job/file interface. Interactive mode provides terminal input and concurrent display, with no command history.
 - `--host` and `--port` build a direct endpoint. `--url` handles TLS and deployment-specific paths. Hostnames use the operating system resolver. The TCP connector staggers IPv6 and IPv4 attempts within the shared upgrade deadline. Account login, JWT refresh, query-token auth, HTTP proxy use, and redirect handling are outside the prototype.
 - Klipipe has a platform-independent wheel and uses Python plus `websockets`, whose optional C speedups have a Python fallback. Python 3.10 or newer and Unix descriptor readiness are the portability baseline. The qualification reports track platform verification and Klipper and Moonraker interoperability. [websockets source at 16.0](https://github.com/python-websockets/websockets/tree/16.0)
+
+## Interactive editor
+
+The editor activates for a non-JSON interactive session when all three streams
+share the foreground tty and terminfo supplies the necessary cursor controls.
+Canonical input remains the fallback. The editor reads through the existing
+selector and processes incremental UTF-8 in input order. Its pure state model
+receives no Moonraker data. It holds the current draft, a saved navigation
+draft and an entry/byte-bounded in-memory history. Only an explicit Enter
+returns a line to the same G-code RPC path used by the fallback.
+
+A shared-terminal writer orders short stderr erase/redraw batches around
+unchanged stdout broadcasts. Each descriptor keeps its own encoding and the
+display reuses the same payload budget, with a separate bound on queued
+alternating batches. The viewport retains one rendered draft and invalidates
+it on input or resize. Terminal input attributes are restored before draining
+the final presentation. Loss of the display can leave cleanup control bytes
+undelivered. The editor does not ask the terminal for data or interpret
+console messages as key events. Raw console output still shares the terminal
+emulator's trust boundary. [Editor keys and limitations](INTERACTIVE-EDITOR.md)
