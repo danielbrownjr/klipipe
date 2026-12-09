@@ -32,6 +32,9 @@ def main(argv=None):
     try:
         from concept import run
     except (ImportError, ModuleNotFoundError) as error:
+        if error.name in {"curses", "_curses"}:
+            print("neon: use a Python build with curses and system terminfo", file=sys.stderr)
+            return 3
         print(f"neon: terminal support is unavailable ({error.name or 'optional dependency'}). "
               "Install this concept's requirements in a disposable environment.", file=sys.stderr)
         return 3

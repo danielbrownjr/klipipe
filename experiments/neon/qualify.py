@@ -75,6 +75,8 @@ def main():
     run("signal-int", ("--quit", "int"), ("SYNTHETIC",), exit_code=130)
     run("signal-term", ("--quit", "term"), ("SYNTHETIC",), exit_code=143)
     run("dumb-terminal", ("--term", "dumb"), ("lacks full-screen",), exit_code=2)
+    run("missing-terminfo", ("--term", "klipipe-neon-absent-terminal-description"),
+        ("no terminfo description",), ("Traceback",), exit_code=2)
     if not args.quick:
         run("tour-last", ("--size", "100x30", "--animation", str(args.output / "phaseglass-tour.gif"),
             "--step", ".8:66", "--step", "1.6:6f", "--step", "2.4:70", "--step", "3.2:61"),

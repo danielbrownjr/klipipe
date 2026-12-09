@@ -588,6 +588,12 @@ class Phaseglass:
 
 
 def run(options):
+    try:
+        curses.setupterm(fd=sys.stdout.fileno())
+    except curses.error:
+        print("neon: no terminfo description for this terminal", file=sys.stderr)
+        return 2
+
     def main(window):
         window.keypad(True)
         try:

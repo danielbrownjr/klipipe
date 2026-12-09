@@ -846,3 +846,13 @@ Nine-second burst runs of all concepts exited and restored the terminal. Selecte
 The recorder now drains a bounded final PTY batch after child exit. On three repeated slow-reader runs against the archived a37516b application, status 143, termios restoration and the alternate-screen exit sequence were present every time. Signal-to-exit was 604–626 ms after the reader resumed. The application is unchanged, and the 32-case CPython 3.10.22 matrix also passed with the corrected recorder. Permanently blocked terminal output remains unqualified. The original pressure run remains in the archived measurement evidence.
 
 The three concepts and their exact remote refs were read back through SSH. The five reports, 104-entry visual bundle and separate animated tour were read back in the designated Techbenders Klipipe Drive folder. Each remote item matched local byte length, SHA-256 and MIME type. The visual ZIP digest is 6f3433b65b753297ea93992534fd5d3bca23da4529111291220b90b7703af296. Next publish the selected experiment checkpoint and a draft PR stacked on frozen WP4.
+
+
+## 2026-12-09T01:19:46Z — Diagnose an unrecognized terminal description
+
+Draft PR #21 was created on the frozen WP4 head and independently read back with exact body, head and base. The four frozen PR heads and unchanged hosted workflow count were verified. A final explicit missing-terminfo check exposed an additional edge: TERM=dumb exits cleanly, but a named terminal absent from the terminfo database produced a traceback and status 1 before screen initialization. Preserve that failure locally. Validate terminal capabilities before entering curses, give missing curses a focused diagnostic, and repeat product qualification before moving the experimental draft head.
+
+
+## 2026-12-09T01:20:30Z — Verify the terminal preflight correction
+
+The selected launcher reports a missing curses build dependency with an actionable status-3 diagnostic. A curses terminfo preflight exits 2 for an unrecognized terminal before changing display state. The focused Linux PTY probe printed one diagnostic, left termios intact and produced no traceback. Unit suites including redirection and missing curses went 16/16 on CPython 3.10.22 and 3.14.4. The full 33-case PTY matrix is running. Freeze these scoped product changes, then rebuild and check the exact source bundle and final evidence.
