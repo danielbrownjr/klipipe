@@ -806,3 +806,8 @@ Three executable design studies will use an identical synthetic clock, telemetry
 ## 2026-12-09T00:55:55Z — Supply the shared synthetic stream
 
 All four canonical references resolved. PHASEGLASS explores an original curses instrument deck, FIELDNOTES a prompt_toolkit investigation ledger, and PARALLAX an adaptive Textual thermal display. The shared fixture now supplies bounded sensor histories and independent synthetic response/history/session records, stale and outage transitions, rejected malformed events and an exact-byte local mock sink. Terminal launch rejects redirection and dumb terminals before importing the concept. Next integrate actual terminal captures and inspect each design.
+
+
+## 2026-12-09T01:00:26Z — Review the three actual wide displays
+
+All three concepts ran on real disposable PTYs and produced inspectable 120×36 screens. PHASEGLASS used three distinct thermal scopes, FIELDNOTES separated a dense evidence ledger from its inspector, and PARALLAX put a large thermal plot over a flight strip. The initial capture font lacked Braille glyphs and showed boxes. The renderer now draws Braille pixels directly from the received code points. A second capture attempt caught a harness variable shadowing error, now corrected. These were evidence tooling failures, not prototype failures. Next freeze each exact concept and apply the same benchmark workload before selection.
