@@ -7,9 +7,12 @@ MAX_LINE_BYTES = 16 * 1024
 MAX_HISTORY_BYTES = 64 * 1024
 MAX_HISTORY_ENTRIES = 100
 _MAX_SEQUENCE = 16
+_CONTROL_LIMIT = 512
 _TOO_LONG = "line is full (16 KiB UTF-8 limit); delete text or clear it before sending"
 _INVALID_PASTE = "paste ignored; enter one line of printable text"
 _LONG_PASTE = "paste ignored; it would exceed the 16 KiB line limit"
+_INCOMPLETE_CONTROL = "unfinished terminal sequence discarded"
+_LONG_CONTROL = "terminal sequence exceeds the input limit; finish or cancel it"
 
 _ESC = "\x1b"
 _ST = "\x9c"
@@ -40,6 +43,9 @@ class LineEditor:
         self._draft: tuple[str, int, int, bool] | None = None
         self._mode: str | None = None
         self._sequence: str | None = ""
+        self._control_size = 0
+        self._control_overlong = False
+        self._discard_line_endings = False
         self._string_escape = False
         self._mouse_remaining = 0
         self._paste: list[str] | None = None
@@ -52,17 +58,19 @@ class LineEditor:
         if self._paste is not None:
             return self._paste_key(char)
         if self._mode is not None:
-            self._control(char)
-            return None
+            return self._control(char)
         if char == _ESC or char in _C1_MODES:
             self._start_control(char)
         elif char in "\r\n":
-            return self._submit()
+            if not self._discard_line_endings:
+                return self._submit()
         elif char == "\x04" and not self.text:
             return "eof", None
         elif char in _EDIT_KEYS:
+            self._discard_line_endings = False
             self._edit(_EDIT_KEYS[char])
         elif char.isprintable():
+            self._discard_line_endings = False
             size = len(char.encode())
             if self._size + size > MAX_LINE_BYTES:
                 if not self._oversize:
@@ -142,18 +150,42 @@ class LineEditor:
     def _start_control(self, char: str) -> None:
         self._mode = "escape" if char == _ESC else _C1_MODES[char]
         self._sequence = ""
+        self._control_size = 0
+        self._control_overlong = False
         self._string_escape = False
 
-    def _control(self, char: str) -> None:
+    def _control(self, char: str) -> tuple[str, str | None] | None:
         mode = self._mode
+        if mode == "mouse":
+            # X10 mouse reports have a fixed three-character tail.
+            self._mouse_remaining -= 1
+            if not self._mouse_remaining:
+                self._mode = None
+            return None
+
+        if char < " " and char != _ESC and not (mode in ("osc", "string") and char == "\x07"):
+            self._mode = None
+            if char == "\x04" and not self.text:
+                return "eof", None
+            # A damaged frame or a meta key may be followed by CRLF. Neither
+            # half may submit the draft retained at recovery.
+            self._discard_line_endings = True
+            return "warning", _INCOMPLETE_CONTROL
+
+        warning = None
+        if not self._control_overlong:
+            self._control_size += 1
+            if self._control_size > _CONTROL_LIMIT:
+                # Discard without buffering until the same frame terminates or
+                # a recovery key cancels it. No tail becomes editable on size.
+                self._control_overlong = True
+                self._sequence = None
+                warning = "warning", _LONG_CONTROL
+
         if mode in ("osc", "string"):
             if char == _ST or (self._string_escape and char == "\\") or (mode == "osc" and char == "\x07"):
                 self._mode = None
             self._string_escape = char == _ESC
-        elif mode == "mouse":
-            self._mouse_remaining -= 1
-            if not self._mouse_remaining:
-                self._mode = None
         elif char == _ESC or char in _C1_MODES:
             self._start_control(char)
         elif mode == "escape":
@@ -165,6 +197,7 @@ class LineEditor:
                 self._mode = None
         else:
             self._control_sequence(char, mode)
+        return warning
 
     def _control_sequence(self, char: str, mode: str) -> None:
         if "@" <= char <= "~":
@@ -180,6 +213,7 @@ class LineEditor:
             else:
                 action = (_CSI_KEYS if mode == "csi" else _CURSOR_KEYS).get(sequence)
                 if action is not None:
+                    self._discard_line_endings = False
                     self._edit(action)
         elif self._sequence is not None:
             if " " <= char <= "?" and len(self._sequence) < _MAX_SEQUENCE:
@@ -193,6 +227,8 @@ class LineEditor:
             if self._paste_suffix in _PASTE_END:
                 message = self._paste_failed
                 if message is None:
+                    if self._paste_bytes:
+                        self._discard_line_endings = False
                     self._insert("".join(self._paste), self._paste_bytes)
                 self._paste = None
                 return ("warning", message) if message is not None else None
