@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.0 beta (provisional)
+
+- Add bounded, session-only command recall and draft restoration on a shared interactive terminal.
+- Redraw the prompt when live responses arrive or the terminal resizes. Redirected input and machine-readable output keep their existing behavior.
+- Escape control characters in peer-supplied terminal diagnostics and reflow narrow help.
+
 ## v0.3.0 beta (unreleased)
 
 - Add the opt-in, read-only `--observe` session for inferred command-history records and separate live responses.

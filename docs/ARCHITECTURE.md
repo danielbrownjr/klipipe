@@ -55,3 +55,23 @@ The queued G-code script endpoint and Moonraker's dedicated stop endpoint have d
 - One-shot stdin is for console scripts that fit in memory and within the server's WebSocket message limits. For long-running jobs, use Moonraker's job/file interface. Interactive mode provides terminal input and concurrent display, with no command history.
 - `--host` and `--port` build a direct endpoint. `--url` handles TLS and deployment-specific paths. Hostnames use the operating system resolver. The TCP connector staggers IPv6 and IPv4 attempts within the shared upgrade deadline. Account login, JWT refresh, query-token auth, HTTP proxy use, and redirect handling are outside the prototype.
 - Klipipe has a platform-independent wheel and uses Python plus `websockets`, whose optional C speedups have a Python fallback. Python 3.10 or newer and Unix descriptor readiness are the portability baseline. The qualification reports track platform verification and Klipper and Moonraker interoperability. [websockets source at 16.0](https://github.com/python-websockets/websockets/tree/16.0)
+
+## Interactive editor
+
+The editor activates for a non-JSON interactive session when all three streams
+share the foreground tty and terminfo supplies the necessary cursor controls.
+Canonical input remains the fallback. The editor reads through the existing
+selector and processes incremental UTF-8 in input order. Its pure state model
+receives no Moonraker data. It holds the current draft, a saved navigation
+draft and an entry/byte-bounded in-memory history. Only an explicit Enter
+returns a line to the same G-code RPC path used by the fallback.
+
+A shared-terminal writer orders short stderr erase/redraw batches around
+unchanged stdout broadcasts. Each descriptor keeps its own encoding and the
+display reuses the same payload budget, with a separate bound on queued
+alternating batches. The viewport retains one rendered draft and invalidates
+it on input or resize. Terminal input attributes are restored before draining
+the final presentation. Loss of the display can leave cleanup control bytes
+undelivered. The editor does not ask the terminal for data or interpret
+console messages as key events. Raw console output still shares the terminal
+emulator's trust boundary. [Editor keys and limitations](INTERACTIVE-EDITOR.md)

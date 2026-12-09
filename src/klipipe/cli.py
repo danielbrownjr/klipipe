@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import codecs
 import itertools
 import json
 import math
@@ -12,7 +13,9 @@ from importlib.metadata import version
 
 from .client import Moonraker
 from .config import auth_headers, endpoint, is_cleartext_remote, positive_timeout
+from .editor import LineEditor
 from .errors import ClientError, RpcError, TransportClosed
+from .interactive_terminal import EditorTerminal, PASTE_OFF, PASTE_ON, character_input, terminal_controls
 from .observation import HISTORY_LIMIT, POLL_INTERVAL, Observation
 from .snapshot import FIELDS, PRESET, capture_modes, compare, read_snapshot
 from .streams import DIAGNOSTIC_DRAIN_TIMEOUT, INTERRUPT_DRAIN_TIMEOUT, StreamWriter
@@ -34,11 +37,13 @@ class InputError(ClientError):
 
 
 class Output:
-    def __init__(self, as_json: bool, secret: str, *, mobile: bool):
+    def __init__(self, as_json: bool, secret: str, *, mobile: bool, controls=None):
         self.as_json = as_json
         self.secret = secret
         self.mobile = mobile
-        self.stdout = StreamWriter(sys.stdout, "stdout")
+        self.stdout = StreamWriter(sys.stdout, "stdout", terminal_stream=sys.stderr if controls else None)
+        self.controls = controls if self.stdout.terminal_fd is not None else None
+        self.editor_terminal = None
         self.stderr = StreamWriter(sys.stderr, "stderr")
         self.terminal_stderr = sys.stderr is not None and sys.stderr.isatty()
         self.human_terminal = not as_json and self.terminal_stderr
@@ -60,7 +65,13 @@ class Output:
     def diagnostic(self, text: str, *, warning: bool = False, new_line: bool = False) -> None:
         prefix = styled("klip:", "33" if warning else "31", enabled=self.color)
         line_break = "\n" if new_line else ""
-        self.stderr.write(f"{line_break}{prefix} {text}\n")
+        line = f"{line_break}{prefix} {text}\n"
+        if self.editor_terminal is not None and self.failure is None:
+            self.editor_terminal.before_console()
+            self.stdout.write_terminal(line)
+            self.editor_terminal.redraw()
+        else:
+            self.stderr.write(line)
 
     def rpc_diagnostic(self, error: RpcError, *, unknown: bool = False) -> str:
         detail = self.redact(str(error))
@@ -132,7 +143,12 @@ class Output:
                     "console text matched the configured credential and was redacted", warning=True,
                 )
                 self.reported_redaction = True
-            self.write(masked)
+            if self.editor_terminal is not None:
+                self.editor_terminal.before_console()
+                self.write(masked)
+                self.editor_terminal.redraw()
+            else:
+                self.write(masked)
 
     async def finish(self, request_id: int, outcome: str, code: int,
                      message: str | None = None, rpc_code: int | None = None,
@@ -216,6 +232,46 @@ class InteractiveInput:
             return line.decode("utf-8").removesuffix("\r")
         except UnicodeDecodeError:
             raise InputError("interactive input is not valid UTF-8") from None
+
+
+class EditedInput(InteractiveInput):
+    def __init__(self, screen):
+        super().__init__()
+        self.screen = screen
+        self.editor = LineEditor()
+        # Preserve the order of valid complete lines and malformed later bytes
+        # even when the terminal delivers both in one read.
+        self.decoder = codecs.getincrementaldecoder("utf-8")(errors="surrogateescape")
+        self.keys = ""
+
+    async def line(self, client: Moonraker, output: Output) -> str | None:
+        line = None
+        self.screen.begin(self.editor)
+        try:
+            while True:
+                if not self.keys:
+                    chunk = await self._read(client, output)
+                    self.keys = self.decoder.decode(chunk, final=not chunk)
+                    if not chunk and not self.keys:
+                        return None
+                for index, char in enumerate(self.keys):
+                    if "\udc80" <= char <= "\udcff":
+                        raise InputError("interactive input is not valid UTF-8")
+                    action = self.editor.key(char)
+                    if action is None:
+                        continue
+                    kind, value = action
+                    if kind == "warning":
+                        self.screen.warning(value)
+                        continue
+                    self.keys = self.keys[index + 1:]
+                    if kind == "submit":
+                        line = value
+                    return line
+                self.keys = ""
+                self.screen.redraw()
+        finally:
+            self.screen.finish(line)
 
 
 _COMPACT_OPTION = "--mobile"
@@ -474,34 +530,69 @@ async def session(args, url: str, headers: dict[str, str], output: Output, scrip
                 raise output.failure
             return client.reader.result()
 
-        source = InteractiveInput()
         terminal = sys.stdin.isatty()
         show_prompt = terminal and output.human_terminal
         if show_prompt:
             output.connected(url, following=False)
-        exit_code = 0
-        while True:
-            if show_prompt:
-                output.prompt()
-            line = None
+        if output.controls is not None:
+            return await edit_session(client, output, ids, args.timeout)
+        return await interactive_commands(
+            client, output, ids, args.timeout, InteractiveInput(), terminal, show_prompt,
+        )
+
+
+async def interactive_commands(client, output, ids, timeout, source, terminal, show_prompt):
+    exit_code = 0
+    while True:
+        if show_prompt:
+            output.prompt()
+        line = None
+        try:
+            line = await source.line(client, output)
+        finally:
+            if show_prompt and line is None:
+                output.stderr.write("\n")
+        if line is None:
+            return exit_code
+        if line.strip():
+            code = await execute(client, output, next(ids), line, timeout)
+            if code == 5 and terminal and output.failure is None:
+                exit_code = code
+            elif code:
+                return code
+
+
+async def edit_session(client, output, ids, timeout):
+    await output.stderr.drain(maximum=DIAGNOSTIC_DRAIN_TIMEOUT)
+    screen = EditorTerminal(output.stdout, output.controls, sys.stderr,
+                            forced_compact=output.mobile, color=output.color)
+    source = EditedInput(screen)
+    loop = asyncio.get_running_loop()
+    target = None
+    try:
+        with character_input(source.fd):
+            loop.add_signal_handler(signal.SIGWINCH, screen.resize)
+            output.editor_terminal = screen
+            output.stdout.write_terminal(PASTE_ON)
             try:
-                line = await source.line(client, output)
+                return await interactive_commands(client, output, ids, timeout, source, True, False)
             finally:
-                if show_prompt and line is None:
-                    output.stderr.write("\n")
-            if line is None:
-                return exit_code
-            if line.strip():
-                code = await execute(client, output, next(ids), line, args.timeout)
-                if code == 5 and terminal and output.failure is None:
-                    exit_code = code
-                elif code:
-                    return code
+                loop.remove_signal_handler(signal.SIGWINCH)
+                output.editor_terminal = None
+                target = output.stdout.write_terminal(PASTE_OFF)
+    finally:
+        # Restore tty input before attempting any potentially blocked write.
+        delivered = target is not None and await output.stdout.drain(
+            target, idle=INTERRUPT_DRAIN_TIMEOUT, maximum=INTERRUPT_DRAIN_TIMEOUT,
+        )
+        if not delivered:
+            output.stderr.write(PASTE_OFF)
 
 
 async def run(args, url: str, headers: dict[str, str], secret: str, script: str,
               warn_cleartext: bool) -> int:
-    output = Output(args.json, secret, mobile=args.mobile)
+    controls = terminal_controls(sys.stdin, sys.stdout, sys.stderr) if args.interactive and not args.json else None
+    output = Output(args.json, secret, mobile=args.mobile, controls=controls)
     loop = asyncio.get_running_loop()
     task = asyncio.current_task()
     interrupted = None
@@ -510,10 +601,15 @@ async def run(args, url: str, headers: dict[str, str], secret: str, script: str,
         nonlocal interrupted
         if interrupted is None:
             interrupted = signum
-            output.interrupt_echo_line = signum == signal.SIGINT and output.human_terminal
+            output.interrupt_echo_line = (
+                signum == signal.SIGINT and output.human_terminal and output.editor_terminal is None
+            )
             task.cancel()
 
-    for signum in (signal.SIGINT, signal.SIGTERM):
+    handled_signals = (signal.SIGINT, signal.SIGTERM)
+    if output.controls is not None:
+        handled_signals += (signal.SIGHUP, signal.SIGQUIT)
+    for signum in handled_signals:
         loop.add_signal_handler(signum, terminate, signum)
     try:
         if warn_cleartext:
@@ -545,7 +641,7 @@ async def run(args, url: str, headers: dict[str, str], secret: str, script: str,
         return 128 + interrupted
     finally:
         await output.close()
-        for signum in (signal.SIGINT, signal.SIGTERM):
+        for signum in handled_signals:
             loop.remove_signal_handler(signum)
 
 
