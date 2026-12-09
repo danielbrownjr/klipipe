@@ -726,3 +726,25 @@ The stricter repeated benchmark completed 36/36 with process exit zero. The firs
 ## 2026-12-09T00:11:30Z — Close the WP2 qualification checkpoint
 
 Both exact installed suites passed 172/172. The CPython 3.10.22 wheel took 79.147 s, and the CPython 3.14.4 sdist took 84.004 s. Drive readback verified the 8,047-byte WP2 report and its SHA-256 `4b4331b640aa58c3028cb0f94da94f4d19858549b67fecd0837ad57b4ac4c7a4` in the designated Klipipe folder. Native ARM64 and full ARMv7 qualification remain open. The WP2 draft stacks on the frozen observation head. Next make a separate terminal-hardening checkpoint for WP3.
+
+
+## 2026-12-09T00:12:04Z — Open Supersprint WP3 terminal hardening
+
+WP2 draft #18 is open and verified on `feature/qualification-infrastructure` at `5eba2f64051d6730128031d337ac2c454cd717b0`. WP3 starts at that exact stacked revision. Issues #11 and #13 define terminal-owned stderr diagnostics and narrow help. Preserve raw console stdout, JSON and redirected diagnostics and the existing parser’s accepted abbreviations. Use the existing draining PTY harness as the cross-platform baseline. This checkout has Linux PTYs but no authorized native Darwin executor.
+
+
+## 2026-12-09T00:13:04Z — Measure inherited help behavior and define terminal boundaries
+
+Against the installed WP2 wheel, help at 12, 16 and 20 columns had 35, 26 and 10 over-width rows respectively. At 24 through 120 the tested help fit. In an 80-column PTY the already accepted abbreviated override selected desktop help, while its full spelling selected compact help. Missing terminfo and NO_COLOR kept every sample plain. WP3 will preserve full option tokens on very narrow screens, including tokens wider than the screen, and keep the existing option parser’s meanings.
+
+The existing PTY fixture drains the master while reaping the controlling-terminal process. The historical Darwin failure and XNU drain path remain the portability evidence. WP3 will keep safe terminal diagnostic representation independent of stream destinations and color. None of the source checks substitutes for native macOS execution.
+
+
+## 2026-12-09T00:14:08Z — Reproduce the diagnostic issue on the released terminal path
+
+The installed WP2 wheel returned exit 5 for a synthetic rejected command with stdout empty. Its human terminal stderr contained the supplied carriage return, newline and bidirectional isolate as active characters. The existing safe snapshot/observation rejection renderer already bounds and escapes its excerpts. WP3 will make the two otherwise raw matched-RPC diagnostic paths safe on human tty stderr, retaining existing redirected and JSON behavior. Reflow changes stay in help presentation. Python argparse’s default supports unique option prefixes, and the existing parser remains authoritative.
+
+
+## 2026-12-09T00:16:10Z — Freeze terminal hardening for installed verification
+
+The narrower help and existing terminal tests passed 22/22 on the CPython 3.10 preview. Applying the new checks to the WP2 baseline reproduced eight subtest failures. The seven diagnostic PTY cases passed on the preview, including redirected and terminal stderr comparison in JSON mode and unchanged serialized fallback. The diagnostic renderer follows the actual stderr tty even with JSON output, while styling still remains off in JSON mode. Freeze the exact source and build fresh wheel and source distributions.

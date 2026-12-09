@@ -16,12 +16,15 @@ from .errors import ClientError, RpcError, TransportClosed
 from .observation import HISTORY_LIMIT, POLL_INTERVAL, Observation
 from .snapshot import FIELDS, PRESET, capture_modes, compare, read_snapshot
 from .streams import DIAGNOSTIC_DRAIN_TIMEOUT, INTERRUPT_DRAIN_TIMEOUT, StreamWriter
-from .terminal import columns, compact_authority, connection_label, mobile_layout, styled, supports_color
+from .terminal import (
+    columns, compact_authority, connection_label, escaped_excerpt, mobile_layout, styled, supports_color,
+)
 
 PROBE_TIMEOUT = 5.0
 SNAPSHOT_TIMEOUT = 5.0
 OBSERVATION_TIMEOUT = 5.0
 RPC_DIAGNOSTIC_MESSAGE_CHARS = 256
+RPC_CODE_DISPLAY_CHARS = 32
 FALLBACK_MESSAGE_CHARS = 1024
 
 
@@ -37,7 +40,8 @@ class Output:
         self.mobile = mobile
         self.stdout = StreamWriter(sys.stdout, "stdout")
         self.stderr = StreamWriter(sys.stderr, "stderr")
-        self.human_terminal = not as_json and sys.stderr is not None and sys.stderr.isatty()
+        self.terminal_stderr = sys.stderr is not None and sys.stderr.isatty()
+        self.human_terminal = not as_json and self.terminal_stderr
         self.color = self.human_terminal and supports_color(sys.stderr)
         self.reported_failure = False
         self.reported_redaction = False
@@ -57,6 +61,17 @@ class Output:
         prefix = styled("klip:", "33" if warning else "31", enabled=self.color)
         line_break = "\n" if new_line else ""
         self.stderr.write(f"{line_break}{prefix} {text}\n")
+
+    def rpc_diagnostic(self, error: RpcError, *, unknown: bool = False) -> str:
+        detail = self.redact(str(error))
+        code = str(error.code)
+        message = detail
+        if self.terminal_stderr:
+            code = escaped_excerpt(self.redact(code), limit=RPC_CODE_DISPLAY_CHARS)
+            message = escaped_excerpt(detail)
+        prefix = "execution outcome unknown: " if unknown else ""
+        self.diagnostic(f"{prefix}Moonraker RPC {code}: {message}", warning=unknown)
+        return detail
 
     def connected(self, url: str, *, following: bool) -> None:
         width = columns(sys.stderr)
@@ -203,15 +218,50 @@ class InteractiveInput:
             raise InputError("interactive input is not valid UTF-8") from None
 
 
+_COMPACT_OPTION = "--mobile"
+
+
+class _HelpParser(argparse.ArgumentParser):
+    def __init__(self, *, narrow_help_width: int | None, **kwargs):
+        super().__init__(**kwargs)
+        self.narrow_help_width = narrow_help_width
+
+    def format_help(self) -> str:
+        text = super().format_help()
+        if self.narrow_help_width is None:
+            return text
+        # Wrap only displayed help. Keep parser errors, redirected help, and
+        # complete option names intact even when a name is wider than the TTY.
+        width = self.narrow_help_width
+        lines = []
+        for line in text.splitlines():
+            if len(line) <= width:
+                lines.append(line)
+                continue
+            content = line.lstrip()
+            indent = " " * min(len(line) - len(content), 4)
+            wrapped = textwrap.wrap(content, width - len(indent),
+                                    break_long_words=False, break_on_hyphens=False)
+            lines.extend(indent + part if len(indent + part) <= width else part for part in wrapped)
+        return "\n".join(lines) + "\n"
+
+
 def parser(argv: list[str]) -> argparse.ArgumentParser:
     terminal = sys.stdout is not None and sys.stdout.isatty()
     terminal_width = columns(sys.stdout) if terminal else shutil.get_terminal_size().columns
     options = itertools.takewhile(lambda argument: argument != "--", argv)
-    compact = terminal and mobile_layout(terminal_width, "--mobile" in options)
+    # This option has no competing long-option prefix. argparse accepts its
+    # unique abbreviations, including when the override follows a help option.
+    forced = any(option.startswith("--") and len(option) > 2 and _COMPACT_OPTION.startswith(option)
+                 for option in options)
+    compact = terminal and mobile_layout(terminal_width, forced)
     width = max(24, terminal_width - 1)
+    narrow_help_width = max(12, terminal_width) if terminal and terminal_width < 24 else None
 
     def formatter(prog):
-        return argparse.RawDescriptionHelpFormatter(prog, width=width, max_help_position=23)
+        return argparse.RawDescriptionHelpFormatter(
+            prog, width=width, max_help_position=4 if narrow_help_width is not None else 23,
+        )
 
     def help_text(desktop, mobile):
         return mobile if compact else desktop
@@ -234,7 +284,7 @@ def parser(argv: list[str]) -> argparse.ArgumentParser:
         '  ^D exits if empty.\n'
         '  ^C disconnects.'
     )
-    command = argparse.ArgumentParser(
+    command = _HelpParser(
         prog="klip",
         usage="%(prog)s [OPTIONS]" + (" " if width >= 29 else "\n       ") + "[GCODE]",
         description=textwrap.fill(help_text(
@@ -243,6 +293,7 @@ def parser(argv: list[str]) -> argparse.ArgumentParser:
         ), width),
         formatter_class=formatter,
         epilog=help_text(examples, keys),
+        narrow_help_width=narrow_help_width,
     )
     # Python 3.14+ adds argparse coloring. Use plain help across Python versions.
     command.color = False
@@ -282,7 +333,7 @@ def parser(argv: list[str]) -> argparse.ArgumentParser:
     output.add_argument("--json", action="store_true", help="emit JSON Lines events")
     output.add_argument("--show-text", action="store_true",
                         help=help_text("include potentially sensitive text with --observe", "show observed text"))
-    output.add_argument("--mobile", action="store_true", help=argparse.SUPPRESS)
+    output.add_argument(_COMPACT_OPTION, action="store_true", help=argparse.SUPPRESS)
     return command
 
 
@@ -296,12 +347,10 @@ async def execute(client: Moonraker, output: Output, request_id: int, script: st
         if result != "ok":
             raise ClientError("unexpected G-code RPC result", may_have_sent=True)
     except RpcError as exc:
-        detail = output.redact(str(exc))
-        message = f"Moonraker RPC {exc.code}: {detail}"
-        if exc.execution_unknown:
-            output.diagnostic(f"execution outcome unknown: {message}", warning=True)
+        unknown = exc.execution_unknown
+        detail = output.rpc_diagnostic(exc, unknown=unknown)
+        if unknown:
             return await output.finish(request_id, "unknown", 6, detail, exc.code)
-        output.diagnostic(message)
         return await output.finish(
             request_id, "failed", 4 if exc.unauthorized else 5, detail, exc.code,
             rejected=exc.rejected_before_dispatch,
@@ -475,7 +524,7 @@ async def run(args, url: str, headers: dict[str, str], secret: str, script: str,
         try:
             status = await session(args, url, headers, output, script)
         except RpcError as exc:
-            output.diagnostic(f"Moonraker RPC {exc.code}: {output.redact(str(exc))}")
+            output.rpc_diagnostic(exc)
             status = 4 if exc.unauthorized else 3
         except ClientError as exc:
             if exc is not output.failure:

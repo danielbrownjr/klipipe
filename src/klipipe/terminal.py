@@ -39,6 +39,23 @@ def styled(text: str, sgr: str, *, enabled: bool) -> str:
     return f"\x1b[{sgr}m{text}\x1b[0m" if enabled else text
 
 
+def escaped_excerpt(text: str, *, limit: int = 512) -> str:
+    """Quote unprintable characters within a rendered character budget."""
+    pieces = []
+    length = 0
+    for char in text:
+        if char.isprintable() and char != "\\":
+            piece = char
+        else:
+            piece = char.encode("unicode_escape").decode("ascii")
+        if length + len(piece) > limit:
+            pieces.append("...")
+            break
+        pieces.append(piece)
+        length += len(piece)
+    return "".join(pieces)
+
+
 def connection_label(url: str) -> str:
     parts = urlsplit(url)
     authority = parts.netloc
