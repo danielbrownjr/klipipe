@@ -819,3 +819,8 @@ Exact 8d0f7de runtime passed six held-reader trials (58,000 intact records), thr
 ## 2026-12-09T05:01:53Z — Extend foreground ownership to retained type-ahead
 
 A focused negative model against the exact c66eced installation closed the foreground gate with one already decoded command in memory. It still released that line to the session if an earlier request completed while the job was backgrounded. The terminal read gate is now also checked before consuming buffered text. The regression preserves the exact line and releases it only after foreground returns. All 17 focused editor tests passed, including real Bash and the corrected byte-cap synchronization. The WP5 bundle and repeat specification were uploaded and independently verified by folder, size and digest.
+
+
+## 2026-12-09T05:05:01Z — Fix a latent timestamp collision in a comparison fixture
+
+The exact 0cef282 sdist passed 222 cases and both released compatibility rows passed 122. Its wheel hit a latent snapshot test collision: a global numeric replacement also rewrote the wall-clock timestamp when it contained the same decimal digits. The same installed wheel reproduced the failure with a fixed timestamp, and passed when the fixture replaced only the value token. The tracked regression now uses that exact timestamp and targeted replacement. This correction changes no snapshot or editor runtime bytes. Keep the original failing suite and qualify the final package revision with the deterministic fixture.
