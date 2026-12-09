@@ -832,3 +832,17 @@ The selected expansion now has separate console, catalog and comparison pages. T
 The first selected run passed all 28 PTY cases, covering the seven requested dimensions, smaller fallback, resize, data loss states, explicit console send, paste, three display modes, observation disclosure and exact Afterimage. The 14 selected unit tests passed on CPython 3.14.4. A real capture shows one local mock reply from Ctrl-G and a draft-only palette selection. The visual Afterimage rounding example retains 0.5500000000000002 at 32×16.
 
 FIELDNOTES exposed an incomplete-fixture naming error in focused testing. Its follow-up checkpoint uses the shipped leaked-before/mixed-after pair, separately verified at 80×24. Its earlier dashboard benchmark remains recorded against the pre-correction digest. The selected code and test harness are ready to freeze. Next verify exact 3.10 visuals, run sustained/slow-reader probes, and build a reproducible source bundle.
+
+
+## 2026-12-09T01:15:16Z — Check exact build and slow-reader evidence
+
+Correction to the previous entry: the initial CPython 3.14.4 PTY log contains 29 passing cases. The exact a37516b567d4e754e881678c98e88b11c9ac2c97 build then passed 32 PTY cases and 14 unit tests on CPython 3.10.22. The source archive from that commit ran the shipped rounding comparison and restored its 80×24 terminal. Its measured SHA-256 is 3a3749305feff25d3b1569155134f598bfc6e116048f73edaf16fa8df29a4e54.
+
+Nine-second burst runs of all concepts exited and restored the terminal. Selected PHASEGLASS used 0.35 process CPU seconds and peaked at 18,724 sampled KiB. A 12-second single-CPU tour and live resize also restored the terminal. The slow-reader run returned SIGTERM status 143 with termios restored, but the recorder did not see the alternate-screen exit marker. Inspection found that the harness can stop reading as soon as the child exits, even with queued PTY bytes. Amend the evidence recorder to collect a bounded final batch and repeat the same pressure run against the frozen application.
+
+
+## 2026-12-09T01:18:29Z — Verify recorder correction and evidence delivery
+
+The recorder now drains a bounded final PTY batch after child exit. On three repeated slow-reader runs against the archived a37516b application, status 143, termios restoration and the alternate-screen exit sequence were present every time. Signal-to-exit was 604–626 ms after the reader resumed. The application is unchanged, and the 32-case CPython 3.10.22 matrix also passed with the corrected recorder. Permanently blocked terminal output remains unqualified. The original pressure run remains in the archived measurement evidence.
+
+The three concepts and their exact remote refs were read back through SSH. The five reports, 104-entry visual bundle and separate animated tour were read back in the designated Techbenders Klipipe Drive folder. Each remote item matched local byte length, SHA-256 and MIME type. The visual ZIP digest is 6f3433b65b753297ea93992534fd5d3bca23da4529111291220b90b7703af296. Next publish the selected experiment checkpoint and a draft PR stacked on frozen WP4.

@@ -206,6 +206,21 @@ def trial(args):
             child.wait(timeout=2)
         if not exit_at:
             exit_at = time.monotonic()
+        # Exit can race the final PTY read. Collect queued teardown bytes before
+        # checking the alternate-screen marker without waiting for the open slave.
+        for _ in range(16):
+            if not select.select((master,), (), (), 0)[0]:
+                break
+            try:
+                block = os.read(master, 65536)
+            except OSError as error:
+                if error.errno not in (errno.EIO, errno.EAGAIN):
+                    raise
+                break
+            if not block:
+                break
+            output_bytes += len(block)
+            raw_tail = (raw_tail + block)[-131072:]
         after = termios.tcgetattr(slave)
         if args.capture and not captured:
             screenshot(screen, Path(args.capture))
