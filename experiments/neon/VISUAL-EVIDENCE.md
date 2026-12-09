@@ -33,7 +33,7 @@ requirements. The corresponding branch names are
 `experiments/neon/` at its branch.
 
 The expanded PHASEGLASS product is
-`a37516b567d4e754e881678c98e88b11c9ac2c97` on
+`1929580dd8954a6616f26422e54c135ce3de5117` on
 `experiment/neon-selected`. In the selected checkout run:
 
     python3 experiments/neon/demo.py --scenario tour --fps 10

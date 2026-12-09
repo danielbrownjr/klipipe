@@ -856,3 +856,15 @@ Draft PR #21 was created on the frozen WP4 head and independently read back with
 ## 2026-12-09T01:20:30Z — Verify the terminal preflight correction
 
 The selected launcher reports a missing curses build dependency with an actionable status-3 diagnostic. A curses terminfo preflight exits 2 for an unrecognized terminal before changing display state. The focused Linux PTY probe printed one diagnostic, left termios intact and produced no traceback. Unit suites including redirection and missing curses went 16/16 on CPython 3.10.22 and 3.14.4. The full 33-case PTY matrix is running. Freeze these scoped product changes, then rebuild and check the exact source bundle and final evidence.
+
+
+## 2026-12-09T01:21:36Z — Qualify the corrected exact application
+
+The selected product is 1929580dd8954a6616f26422e54c135ce3de5117. The full Linux PTY matrix passed 33/33 with the missing-terminfo case included. The two terminal preflights leave the synthetic endpoint untouched. The exact source archive contains 69,341 bytes, embeds the product commit, includes the project license, passes 16 extracted-source unit tests, and enters, renders and exits the 80×24 exact comparison. Its SHA-256 is 11fa23719f015bb426a2e9142ab60f1af09cf862ed1bfc53aede4f7f6a7c396b.
+
+On the corrected application the nine-second burst sampled 18,680 KiB peak RSS, used 0.34 CPU seconds and restored the terminal. The 12-second single-CPU resize tour passed. Three slow-reader repeats saw restored termios and the alternate-screen exit and took 613–626 ms from SIGTERM to exit. Update the evidence in place and advance only the Neon draft.
+
+
+## 2026-12-09T01:22:34Z — Read back the final visual and qualification evidence
+
+The final qualification report, 111-entry visual ZIP and 17-frame animated tour replace their earlier Drive versions under the same links. Independent metadata readback matched the authorized folder, MIME types, byte lengths and SHA-256 for all three. The ZIP digest is 415316a73eb04ccbd5725540b2d2cfa39891077a5fef91fba732754a974c742e. Earlier captures and packages remain local. The exact application source and established WP4 dependencies are unchanged by this evidence checkpoint.
