@@ -748,3 +748,13 @@ The installed WP2 wheel returned exit 5 for a synthetic rejected command with st
 ## 2026-12-09T00:16:10Z — Freeze terminal hardening for installed verification
 
 The narrower help and existing terminal tests passed 22/22 on the CPython 3.10 preview. Applying the new checks to the WP2 baseline reproduced eight subtest failures. The seven diagnostic PTY cases passed on the preview, including redirected and terminal stderr comparison in JSON mode and unchanged serialized fallback. The diagnostic renderer follows the actual stderr tty even with JSON output, while styling still remains off in JSON mode. Freeze the exact source and build fresh wheel and source distributions.
+
+
+## 2026-12-09T00:17:45Z — Verify candidate rendering and installed metadata
+
+At exact product `de3e3b5741f5e4a3f8f7a51c8d21f785505fffc9` the 12/16/20-column sample overflows dropped to 4/2/1 intact option tokens, with zero overflow at 24 through 120. The abbreviation and full spelling now select the same compact help at 80 columns. A matched error displays the CR, LF and Unicode isolate as printable escapes with the same exit 5 and empty stdout. A separate 67-check CPython 3.14 editable PTY/CLI run passed. Build digests, dependency checks, installed license and module bytes passed. The exact installed suites now include all new coverage.
+
+
+## 2026-12-09T00:18:26Z — Close the WP3 qualification checkpoint
+
+The exact wheel passed 183/183 in 91.170 s on CPython 3.10.22, and the exact sdist passed 183/183 in 99.787 s on CPython 3.14.4. Drive readback verified the 4,363-byte report under Klipipe with SHA-256 `25624092efb2b693ce7f3790c71fcc738e6e0af0d35a3916a436cc7f3c5d9bd4`. Native macOS and ARM were not used. WP3 targets the exact WP2 draft head, and the forthcoming editor belongs on a further separate branch.
