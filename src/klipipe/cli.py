@@ -1,11 +1,13 @@
 import argparse
 import asyncio
+import errno
 import itertools
 import json
 import math
 import os
 import shutil
 import signal
+import stat
 import sys
 import textwrap
 from importlib.metadata import version
@@ -174,6 +176,15 @@ class InteractiveInput:
             loop.add_reader(self.fd, stdin_ready)
         except PermissionError:
             # Selectors such as epoll don't accept regular files.
+            return os.read(self.fd, 4096)
+        except OSError as error:
+            if error.errno != errno.EINVAL:
+                raise
+            # Darwin kqueue can reject /dev/null. Only that device is safe
+            # to read immediately here without a readiness notification.
+            device = os.fstat(self.fd)
+            if not stat.S_ISCHR(device.st_mode) or not os.path.samestat(device, os.stat(os.devnull)):
+                raise
             return os.read(self.fd, 4096)
         try:
             await asyncio.wait(

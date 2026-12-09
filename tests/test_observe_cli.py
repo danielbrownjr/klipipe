@@ -166,8 +166,8 @@ class ObserveCliTests(unittest.IsolatedAsyncioTestCase):
                         await socket.close()
 
                 async with observe_peer(answer) as (url, trace):
-                    code, _, _ = await self.invoke("--url", url, *args)
-                self.assertEqual(code, 3 if should_close else 0)
+                    code, _, err = await self.invoke("--url", url, *args)
+                self.assertEqual(code, 3 if should_close else 0, err)
                 self.assertEqual([request["method"] for request in trace.requests], [method])
                 self.assertEqual(trace.extensions, [(None, None)])
 

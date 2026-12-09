@@ -688,3 +688,23 @@ The unmodified v0.2.0 regression suite passed 122/122 in 98.320 seconds against 
 ## 2026-12-08T23:44:46Z — Verify report delivery and prepare the documentation commit
 
 The report was uploaded as Markdown to the Klipipe Drive folder using the designated Techbenders account. Independent metadata readback verified the destination parent, 15,744 bytes, and SHA-256 `42cc7a0061164b6f0b741733281a7382d03fc2fe4402a0e1a334aaa823577612` against the local report. SSH readback still shows the expected pre-push feature head and released main. The workflow is manual-only. Next publish the documentation commit with the qualified product ancestor, then verify PR #17 and preserve Issue #7 open. Hosted and native low-powered qualification remain pending.
+
+
+## 2026-12-09T12:42:08Z — Isolate the WP1 macOS CI failure
+
+Opening record after read-only triage. The remediation worktree starts at frozen PR #17 head `b03c46084ef0f8fe8def960ceb5759c06712c62d`. Released main, PR #21 and PR #22 matched the authorized identities. The existing dirty primary and records worktrees were left alone. All four canonical engineering references were retrieved.
+
+The full seven-job log archive for [run 48301217902](https://github.com/danielbrownjr/klipipe/actions/runs/48301217902) shows six Linux successes and a single macOS assertion failure after 159 tests. The failed subtest ran interactive stdin from the null device and omitted the child's stderr. No Node.js action-runtime deprecation warning appeared in the seven logs or check annotations. The macOS job emitted an ARM64 queue-capacity notice.
+
+Apple XNU character-device filter rules and CPython 3.15.2 kqueue registration identify EINVAL as the expected failure path for the null device. A loopback probe against the retained WP1 wheel reproduced exit 1 and the local I/O diagnostic when injecting EINVAL specifically at null stdin registration. Native Linux null stdin and the explicit empty-pipe control both exited 0. All three connections sent only the authorization probe, declined deflate, and closed with WebSocket code 1000. The initial probe launch used a nonexistent module entry point and the first empty-pipe control left its writer open. Both fixture mistakes were corrected before recording the comparison. The original hosted stderr and native errno remain unobserved.
+
+The correction will recognize EINVAL only for the actual null character device, using an immediate read to preserve normal EOF and descriptor error behavior. Changing the compression fixture to a pipe would avoid exercising this valid invocation. Catching EINVAL for other inputs could turn a selector failure into a blocking read. Next establish a deterministic negative regression and verify the narrowed correction with the original compression matrix.
+
+
+## 2026-12-09T12:43:19Z — Confirm the selector regression and scope the candidate
+
+The new focused tests against the retained wheel reproduced one read-side EINVAL and one write-only errno mismatch. The closed-writer pipe preserved EINVAL. With the correction, null input reads EOF, write-only null input reports EBADF and pipe EINVAL still propagates. Both focused tests passed from the corrected source. The existing five-mode compression test retains its requests, exit statuses and extension assertions and now includes stderr when an exit assertion fails.
+
+The Soundwave evidence ZIP passed CRC and all 28 manifest payload checks, and its report matched the separately retrieved report bytes. It covers the original exact wheel on native Linux ARM64 and records 216/216 eligible markers across nine phases. Observation and follow return before interactive input is constructed. The candidate changes one runtime module at the stdin readiness boundary. Runtime and package identity will be checked explicitly before relying on that path distinction for prior qualification.
+
+Next build from the committed source archive, test the installed wheel and sdist, and retain the new artifacts separately from the original exact distributions.
