@@ -375,6 +375,13 @@ class InteractiveEditorTests(unittest.IsolatedAsyncioTestCase):
                 with suppress(ConnectionClosed):
                     for index in range(5000):
                         await peer.live(f"// cap {index:05d} {payload}")
+                # A completed send can still be buffered by the transport. Wait
+                # for the child to begin terminal cleanup before draining it.
+                async def restored():
+                    while termios.tcgetattr(original["fd"]) != original["initial_modes"]:
+                        await asyncio.sleep(0.01)
+
+                await asyncio.wait_for(restored(), WAIT)
             await self.finish(child, display, original, 1)
             data = plain(display.data[start:])
             # A competing stderr write could insert PASTE_OFF inside a complete record.
