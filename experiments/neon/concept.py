@@ -119,7 +119,8 @@ def plain_value(field):
 def snapshot_pair(case):
     snapshots = []
     for variant in ("before", "after"):
-        with (FIXTURES / f"{case}-{variant}.json").open() as source:
+        name = "leaked" if case == "mixed" and variant == "before" else case
+        with (FIXTURES / f"{name}-{variant}.json").open() as source:
             snapshots.append(json.load(source, parse_float=Decimal))
     return (*snapshots, (FIXTURES / f"{case}-compare.txt").read_text())
 
