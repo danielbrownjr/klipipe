@@ -102,6 +102,7 @@ class QualificationRecorderTests(unittest.TestCase):
         row = json.loads(output.getvalue())
         self.assertEqual(row["schema_version"], 1)
         self.assertEqual(row["revision"], REVISION)
+        self.assertFalse(row["qualified"])
         self.assertTrue(row["started_at"].endswith("Z"))
         self.assertTrue(row["finished_at"].endswith("Z"))
         self.assertEqual(row["checks"], [{
@@ -110,6 +111,31 @@ class QualificationRecorderTests(unittest.TestCase):
         self.assertIsNone(row["resources"]["largest_completed_child_max_rss_kib"])
         self.assertIn("installed_qualification=skipped", summary.getvalue())
         self.assertNotIn(directory, output.getvalue())
+
+    def test_qualification_requires_native_provenance_and_a_complete_pass(self):
+        tests = {"ran": 1, "failures": [], "errors": [], "expected_failures": [],
+                 "unexpected_successes": [], "skipped": []}
+        preflight = [{"name": name, "status": "pass"} for name in
+                     ("dependency_integrity", "installed_help", "installed_version")]
+        suite = {"name": "unit_suite", "status": "pass", "tests": tests}
+        passing = [*preflight, suite]
+        native = recorder.execution("hosted-native", "arm64", "aarch64", 64)
+        self.assertTrue(recorder.is_qualified(native, passing))
+        for provenance in ("userspace-emulator", "unspecified"):
+            with self.subTest(provenance=provenance):
+                runtime = recorder.execution(provenance, "arm64", "aarch64", 64)
+                self.assertFalse(recorder.is_qualified(runtime, passing))
+        mismatch = recorder.execution("hosted-native", "arm64", "armv7l", 32)
+        self.assertFalse(recorder.is_qualified(mismatch, passing))
+        self.assertFalse(recorder.is_qualified(native, preflight))
+        self.assertFalse(recorder.is_qualified(native, [suite]))
+        self.assertFalse(recorder.is_qualified(native, []))
+        for status in ("skipped", "unavailable", "timeout", "fail"):
+            self.assertFalse(recorder.is_qualified(native, [*passing, {"name": "x", "status": status}]))
+        for gap in ("skipped", "expected_failures"):
+            with self.subTest(gap=gap):
+                incomplete = [*preflight, suite | {"tests": tests | {gap: ["test.x"]}}]
+                self.assertFalse(recorder.is_qualified(native, incomplete))
 
     def test_fixed_check_runner_records_exit_and_suppresses_paths(self):
         with TemporaryDirectory() as directory:

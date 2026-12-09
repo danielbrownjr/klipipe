@@ -1,4 +1,4 @@
-"""Presentation for CLI-owned text on a terminal."""
+"""Terminal presentation and safe rendering of peer text."""
 
 import os
 from urllib.parse import urlsplit
@@ -54,6 +54,17 @@ def escaped_excerpt(text: str, *, limit: int = 512) -> str:
         pieces.append(piece)
         length += len(piece)
     return "".join(pieces)
+
+
+def render_console_text(text: str) -> str:
+    """Escape nonprinting peer characters while retaining LF line boundaries."""
+    content = text.replace("\n", "")
+    if not content or content.isprintable():
+        return text
+    return "".join(
+        char if char == "\n" or char.isprintable() else char.encode("unicode_escape").decode("ascii")
+        for char in text
+    )
 
 
 def connection_label(url: str) -> str:

@@ -20,7 +20,8 @@ from .observation import HISTORY_LIMIT, POLL_INTERVAL, Observation
 from .snapshot import FIELDS, PRESET, capture_modes, compare, read_snapshot
 from .streams import DIAGNOSTIC_DRAIN_TIMEOUT, INTERRUPT_DRAIN_TIMEOUT, StreamWriter
 from .terminal import (
-    columns, compact_authority, connection_label, escaped_excerpt, mobile_layout, styled, supports_color,
+    columns, compact_authority, connection_label, escaped_excerpt, mobile_layout, render_console_text,
+    styled, supports_color,
 )
 
 PROBE_TIMEOUT = 5.0
@@ -37,7 +38,7 @@ class InputError(ClientError):
 
 
 class Output:
-    def __init__(self, as_json: bool, secret: str, *, mobile: bool, controls=None):
+    def __init__(self, as_json: bool, secret: str, *, mobile: bool, raw_console: bool, controls=None):
         self.as_json = as_json
         self.secret = secret
         self.mobile = mobile
@@ -48,6 +49,9 @@ class Output:
         self.terminal_stderr = sys.stderr is not None and sys.stderr.isatty()
         self.human_terminal = not as_json and self.terminal_stderr
         self.color = self.human_terminal and supports_color(sys.stderr)
+        self.safe_console = (
+            not as_json and not raw_console and sys.stdout is not None and sys.stdout.isatty()
+        )
         self.reported_failure = False
         self.reported_redaction = False
         self.interrupt_echo_line = False
@@ -143,12 +147,13 @@ class Output:
                     "console text matched the configured credential and was redacted", warning=True,
                 )
                 self.reported_redaction = True
+            rendered = render_console_text(masked) if self.safe_console else masked
             if self.editor_terminal is not None:
                 self.editor_terminal.before_console()
-                self.write(masked)
+                self.write(rendered)
                 self.editor_terminal.redraw()
             else:
-                self.write(masked)
+                self.write(rendered)
 
     async def finish(self, request_id: int, outcome: str, code: int,
                      message: str | None = None, rpc_code: int | None = None,
@@ -389,6 +394,9 @@ def parser(argv: list[str]) -> argparse.ArgumentParser:
     output.add_argument("--json", action="store_true", help="emit JSON Lines events")
     output.add_argument("--show-text", action="store_true",
                         help=help_text("include potentially sensitive text with --observe", "show observed text"))
+    output.add_argument("--raw-console", action="store_true", help=help_text(
+        "allow upstream terminal controls in console text (trusted sources only)", "allow console controls",
+    ))
     output.add_argument(_COMPACT_OPTION, action="store_true", help=argparse.SUPPRESS)
     return command
 
@@ -591,8 +599,9 @@ async def edit_session(client, output, ids, timeout):
 
 async def run(args, url: str, headers: dict[str, str], secret: str, script: str,
               warn_cleartext: bool) -> int:
-    controls = terminal_controls(sys.stdin, sys.stdout, sys.stderr) if args.interactive and not args.json else None
-    output = Output(args.json, secret, mobile=args.mobile, controls=controls)
+    use_editor = args.interactive and not (args.json or args.raw_console)
+    controls = terminal_controls(sys.stdin, sys.stdout, sys.stderr) if use_editor else None
+    output = Output(args.json, secret, mobile=args.mobile, raw_console=args.raw_console, controls=controls)
     loop = asyncio.get_running_loop()
     task = asyncio.current_task()
     interrupted = None
@@ -672,6 +681,8 @@ def main() -> int:
     args = command.parse_args(argv)
     if args.show_text and not args.observe:
         command.error("--show-text requires --observe")
+    if args.raw_console and (args.json or args.observe or args.snapshot or args.compare):
+        command.error("--raw-console requires console text output")
     if args.observe and args.gcode:
         command.error("G-code arguments cannot be combined with --observe")
     if args.gcode and (args.follow or args.interactive):

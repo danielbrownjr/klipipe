@@ -50,7 +50,8 @@ Start at a clean checkout of the exact build input. Use a supported Python
 interpreter, Git, Bash and OpenSSL for the local TLS fixture. Use the build
 pins in [.github/workflows/ci.yml](../.github/workflows/ci.yml) and the exact
 build artifact and digest from the candidate record. Keep all writable working
-files, venvs and evidence outputs outside the checkout.
+files, venvs and evidence outputs outside the checkout. Use the
+[artifact retention procedure](QUALIFICATION-ARTIFACTS.md) for exact bytes.
 
 ```bash
 work=$(mktemp -d)
@@ -90,8 +91,14 @@ in the evidence row.
 Use `--skip 'No authorized native ARMv7 test host available'` to record an
 unexecuted plan row, paired with the intended target architecture. Omit
 `--provenance` unless it can actually be attested. Missing prerequisites are
-distinct from failed checks. Exit 0 means checks passed or the requested skip
-was recorded. The row's check statuses distinguish those states. Exit 1 means
+distinct from failed checks. Exit 0 means the executable checks succeeded or
+the requested skip was recorded. Consumers should use the row's `qualified`
+field for a complete native result. It is true only when the row has
+consistent operator-attested native provenance, every check passed, and the
+suite ran without failures or skips. The flag applies to the recorded mode
+and target. A source row cannot satisfy a wheel or sdist row. Read the
+per-check results to interpret a false flag. Older records lack this field.
+Exit 1 means
 at least one check failed, timed out, or was unavailable. Exit 2 means no valid
 row could be started. The default check deadline is ten minutes.
 
