@@ -4,14 +4,14 @@
 
 ## Install
 
-Use Python 3.10 or newer on a Unix-like system. From a checkout, use either pip in a virtual environment or pipx for an isolated command. The installation can download the build backend and the single runtime dependency, `websockets`.
+Use Python 3.10 or newer on a Unix-like system. The latest published beta is **v0.2.0 Afterimage**. Download the wheel and `SHA256SUMS` from the release page. The source distribution is available there as well. The installer can download the build backend and the single runtime dependency, `websockets`. [Published v0.2.0 beta](https://github.com/danielbrownjr/klipipe/releases/tag/v0.2.0)
 
 **With pip**
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install .
+python -m pip install ./klipipe-0.2.0-py3-none-any.whl
 klip --version
 klip --help
 ```
@@ -19,12 +19,12 @@ klip --help
 **With pipx**
 
 ```bash
-pipx install .
+pipx install ./klipipe-0.2.0-py3-none-any.whl
 klip --version
 klip --help
 ```
 
-To install the published v0.2.0 beta, download its wheel or source distribution and pass the file to the installer in place of `.`. Observation is available from the provisional v0.3.0 checkout. [Published v0.2.0 beta](https://github.com/danielbrownjr/klipipe/releases/tag/v0.2.0)
+For a development checkout, run `python -m pip install .` in a virtual environment or `pipx install .` from the repository root. Cross-client observation below describes the provisional v0.3.0 checkout. The published v0.2.0 CLI has the response-only `--follow` mode.
 
 ## Use
 
@@ -82,7 +82,7 @@ Comparison reads two local JSON files and reports known changes and unavailable 
 | 2 | Invalid arguments, malformed snapshots, or unsupported schemas |
 | 1 | Local file or output error |
 
-The files record two observations. Other clients, delayed work, and restarts can affect the difference, and a temporary change can disappear before the second capture. [Worked simulator examples and usability exercise](docs/AFTERIMAGE.md)
+Formal three-participant usability validation remains pending. The files record two observations. Other clients, delayed work, and restarts can affect the difference, and a temporary change can disappear before the second capture. [Worked simulator examples and usability exercise](docs/AFTERIMAGE.md)
 
 ### Terminal experience
 

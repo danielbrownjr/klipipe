@@ -688,3 +688,15 @@ The unmodified v0.2.0 regression suite passed 122/122 in 98.320 seconds against 
 ## 2026-12-08T23:44:46Z — Verify report delivery and prepare the documentation commit
 
 The report was uploaded as Markdown to the Klipipe Drive folder using the designated Techbenders account. Independent metadata readback verified the destination parent, 15,744 bytes, and SHA-256 `42cc7a0061164b6f0b741733281a7382d03fc2fe4402a0e1a334aaa823577612` against the local report. SSH readback still shows the expected pre-push feature head and released main. The workflow is manual-only. Next publish the documentation commit with the qualified product ancestor, then verify PR #17 and preserve Issue #7 open. Hosted and native low-powered qualification remain pending.
+
+
+## 2026-12-09T00:03:59Z — Open Supersprint WP2 and preserve WP1
+
+The owner supplied the complete continuation for WP2–WP5. Released main is `75aa51afe4e140df8cb73b9b92bb16635abaf67f` and local and remote observation refs are frozen at `b03c46084ef0f8fe8def960ceb5759c06712c62d`. WP2 starts in a separate qualification worktree. The WP1 product tree matches the supplied identity. Main has a pre-existing ignore edit and two archives. These stay in place. Scope is qualification and reproducibility, output-drain evidence and targeted fixes if justified, and historical release provenance. Local loopback and software-MCU fixtures are in scope. Physical-host qualification and hosted CI dispatch are outside this work.
+
+
+## 2026-12-09T00:05:39Z — Verify release evidence and identify native qualification gaps
+
+The four canonical references resolved. Issue #12 contains the contributor’s matrix/recorder proposal and the owner’s approval of hosted native ARM64. The PR and fork inventory has no implementation of that proposal available to integrate. The owner’s ARMv7 smoke remains partial evidence. This worktree has no authorized native ARM target. Use explicit operator provenance to separate native, emulated and unknown reports.
+
+SSH readback verified both historical tag targets. Fresh downloads of all six v0.1.1/v0.2.0 release assets matched their published sizes and digests and the qualified local bytes. The seven v0.1.1 job records match the expected candidate and succeeded, and the promoted tree equals the qualified tree. Retain the failed earlier Darwin run and mark the later hosted and owner evidence separately. Issue #7 confirms the owner-observed cross-client response and silent-command limitation. Next update install guidance and run the new qualification and drain fixtures.
