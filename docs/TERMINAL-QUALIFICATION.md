@@ -1,5 +1,15 @@
 # Klipipe v0.1.1 terminal and mobile qualification
 
+## Final v0.1.1 release evidence
+
+The final hosted candidate `4845275d86bb7112d01b49218fce81e0ff663121` and published v0.1.1 tag target `ccbdb241fc9be5050c67df459300bf5397867928` share tree `f8dc71782af75c419278ca807fa1c2e8a63073b3`. Final CI passed all seven jobs, with 92 tests per job and 644 passing executions. It covered six Linux x86-64 Python versions and hosted macOS 15 ARM64 on CPython 3.15.2. The release operator inspected the final logs for Node runtime deprecation warnings. The owner reported 8/8 iPhone/Blink checks. These add evidence to the earlier local passes and failed Darwin run preserved below. [Final CI](https://github.com/danielbrownjr/klipipe/actions/runs/47682627214) · [Release provenance](https://drive.google.com/file/d/1rNdQUSCDvjPPUbNyyPWj6mgYx5m9VJFp/view)
+
+The owner later observed that response-only follow displayed an external `STATUS` response, while a silent command submission was absent. That limited smoke test motivated observation. It supplies no full physical-device qualification or evidence that the live stream captures every command. [Owner observation recorded in issue #7](https://github.com/danielbrownjr/klipipe/issues/7)
+
+Supersprint WP2 re-verified both published tag targets and downloaded all three assets for each release. Each download matched the expected size, SHA-256 in GitHub metadata and retained qualified bytes. The two manifests verified their respective distributions. v0.2.0 at `75aa51afe4e140df8cb73b9b92bb16635abaf67f` is the latest published beta. Formal Afterimage human usability validation remains pending. [v0.1.1 assets](https://github.com/danielbrownjr/klipipe/releases/tag/v0.1.1) · [v0.2.0 assets](https://github.com/danielbrownjr/klipipe/releases/tag/v0.2.0) · [v0.2.0 release provenance](https://drive.google.com/file/d/1702uzIY0CEfWVOOJeBFQbFYGbILFLte4/view)
+
+The sections below are historical checkpoint records. “Pending” and “unreleased” refer to the time of those entries.
+
 2026-12-06 · Darwin PTY remediation · Native macOS and owner acceptance pending
 
 The corrected test and workflow candidate is `4afb631e9ee7b8568b0b1447e269a09fe2628c2e` on `feature/terminal-experience`. The subsequent documentation commit records this qualification. The product source and package metadata remain byte-identical to product revision `198741309e82d86c9b550c25ea466d3a8bd947f6`. The independent review at `483dec273f5319afc7a46b870e07870f9df84973` approved with nonblocking recommendations. [Draft PR #3](https://github.com/danielbrownjr/klipipe/pull/3) · [Desktop and mobile previews from the prior sprint qualification](https://drive.google.com/file/d/1G2hOG061snMlY-q0JpSFoM4DjwDrb6RA/view)

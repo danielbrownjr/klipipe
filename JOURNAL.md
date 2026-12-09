@@ -688,3 +688,41 @@ The unmodified v0.2.0 regression suite passed 122/122 in 98.320 seconds against 
 ## 2026-12-08T23:44:46Z — Verify report delivery and prepare the documentation commit
 
 The report was uploaded as Markdown to the Klipipe Drive folder using the designated Techbenders account. Independent metadata readback verified the destination parent, 15,744 bytes, and SHA-256 `42cc7a0061164b6f0b741733281a7382d03fc2fe4402a0e1a334aaa823577612` against the local report. SSH readback still shows the expected pre-push feature head and released main. The workflow is manual-only. Next publish the documentation commit with the qualified product ancestor, then verify PR #17 and preserve Issue #7 open. Hosted and native low-powered qualification remain pending.
+
+
+## 2026-12-09T00:03:59Z — Open Supersprint WP2 and preserve WP1
+
+The owner supplied the complete continuation for WP2–WP5. Released main is `75aa51afe4e140df8cb73b9b92bb16635abaf67f` and local and remote observation refs are frozen at `b03c46084ef0f8fe8def960ceb5759c06712c62d`. WP2 starts in a separate qualification worktree. The WP1 product tree matches the supplied identity. Main has a pre-existing ignore edit and two archives. These stay in place. Scope is qualification and reproducibility, output-drain evidence and targeted fixes if justified, and historical release provenance. Local loopback and software-MCU fixtures are in scope. Physical-host qualification and hosted CI dispatch are outside this work.
+
+
+## 2026-12-09T00:05:39Z — Verify release evidence and identify native qualification gaps
+
+The four canonical references resolved. Issue #12 contains the contributor’s matrix/recorder proposal and the owner’s approval of hosted native ARM64. The PR and fork inventory has no implementation of that proposal available to integrate. The owner’s ARMv7 smoke remains partial evidence. This worktree has no authorized native ARM target. Use explicit operator provenance to separate native, emulated and unknown reports.
+
+SSH readback verified both historical tag targets. Fresh downloads of all six v0.1.1/v0.2.0 release assets matched their published sizes and digests and the qualified local bytes. The seven v0.1.1 job records match the expected candidate and succeeded, and the promoted tree equals the qualified tree. Retain the failed earlier Darwin run and mark the later hosted and owner evidence separately. Issue #7 confirms the owner-observed cross-client response and silent-command limitation. Next update install guidance and run the new qualification and drain fixtures.
+
+
+## 2026-12-09T00:07:35Z — Preserve the historical evidence and preflight exact builds
+
+The historical installation/evidence changes are checkpointed at `57fe25e26cab2eed19cf12fe316ef5ff443a4931`. A disposable install of the downloaded v0.2.0 wheel reported `klip 0.2.0` and passed the dependency check. Downloaded v0.1.1 job logs contained seven 92-test totals and no matched Node runtime deprecation warnings. The exact-build preflight initially failed offline because the copied cache did not index websockets 16.0 for this interpreter. A pinned, isolated cache fill restored the missing dependency. The pinned upstream output probe started from the verified source revisions with private namespaces. The focused new drain tests passed on previously qualified distributions. The larger local benchmark and recorder tests are in progress.
+
+
+## 2026-12-09T00:08:27Z — Record the upstream drain and resource results
+
+The pinned software-MCU run passed on `57fe25e26cab2eed19cf12fe316ef5ff443a4931`. It verified private namespaces and delivered 4,096 ordered records through each of a pipe and file with a completed result, alongside the previous partial execution, authorization and shutdown probes.
+
+All 36 synthetic benchmark verdicts passed across 12 workloads using the retained exact WP1 wheel. The raw matrix records its digest, timing, CPU, RSS and application bytes. The live-response p95s include 1.81 ms for low-rate follow, 1.98 ms for low-rate metadata, 4.87 ms for low-rate text and 2.42 ms across three observers. A paced reader reached 1,033.71 ms. These are local live-response measurements. Prior history polling measurements remain separate.
+
+The focused drain tests passed on both previously qualified installations. With a deliberately tiny progressing pipe reader, three Linux runs hit the existing write-granularity limit and preserved the known RPC result in stderr with an incomplete-output disclosure. This is a documented cutoff, so no runtime change follows from WP2. Next freeze the exact qualification checkpoint and run its installed suite.
+
+
+## 2026-12-09T00:11:04Z — Verify exact WP2 artifacts and repeat the benchmark
+
+Exact archived input is `c8b4bc26c8ab818316a824b4583bc3574f7cc49c`. Both built artifacts installed and matched all ten archived runtime modules, dependency metadata, license and CLI identity. The first installed verifier attempted to import Python 3.11’s tomllib on 3.10 because it was originally written for the 3.12 simulator. Direct standard-library verification passed in both installed environments. WP2’s wheel and sdist SHA-256 digests are `03a7eeaf47ec7c7413bd1f8a9fd86924e6006e604d18eb9b2d3ab5de8370b330` and `81fc4abd843bb9bbd1738ca960246b556927a59df6647ebc6b59dd077c51f6e6`.
+
+The stricter repeated benchmark completed 36/36 with process exit zero. The first matrix had a successful final record, but its zsh wrapper failed on a reserved variable. The second run is the report basis. Standalone recorder tests passed on both Python floors and the disposable pip smoke verified archive provenance. Full suites are running on both WP2 installations.
+
+
+## 2026-12-09T00:11:30Z — Close the WP2 qualification checkpoint
+
+Both exact installed suites passed 172/172. The CPython 3.10.22 wheel took 79.147 s, and the CPython 3.14.4 sdist took 84.004 s. Drive readback verified the 8,047-byte WP2 report and its SHA-256 `4b4331b640aa58c3028cb0f94da94f4d19858549b67fecd0837ad57b4ac4c7a4` in the designated Klipipe folder. Native ARM64 and full ARMv7 qualification remain open. The WP2 draft stacks on the frozen observation head. Next make a separate terminal-hardening checkpoint for WP3.
