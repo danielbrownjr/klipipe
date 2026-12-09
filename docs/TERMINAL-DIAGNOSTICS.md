@@ -1,0 +1,9 @@
+# Terminal diagnostic boundary
+
+Matched RPC rejections can include a message supplied by the peer. Klipipe masks its configured credential and safely renders that detail in the `klip:` diagnostic when stderr is a terminal. The same protection applies to the stderr terminal in JSON mode. JSON mode keeps diagnostics free of CLI-added styling.
+
+The terminal excerpt preserves printable Unicode, including ordinary accented and right-to-left text. It renders newlines and carriage returns as `\n` and `\r`, backslashes as `\\` and other nonprintable characters as visible escapes. That covers ANSI and OSC introducers, C0 and C1 controls, bidirectional formatting characters, Unicode line separators and lone surrogates. The message is bounded to 512 rendered characters and the RPC code to 32, with a trailing `...` on a clipped field. Clipping preserves complete escapes. These limits count displayed code points before terminal layout, so they do not promise that a narrow terminal will show a single physical row.
+
+Redirected stderr keeps the previous credential-masked diagnostic bytes. Machine-readable stdout and structured stderr fallback records keep their existing JSON representation. Console broadcasts retain their existing output behavior. A peer can still send arbitrary console text to stdout, including control characters when stdout is attached to a terminal. These diagnostic changes do not sanitize console output or prevent all visually misleading Unicode. A configured credential mask does not find unrelated secrets.
+
+The loopback PTY fixtures compare emitted bytes with redirected and JSON controls and exercise a missing terminfo entry, `NO_COLOR`, a dumb terminal, and the ordinary configured terminal. The PTY helper drains the controlling terminal concurrently with child exit, as required by the existing Darwin exit behavior. Local results are Linux PTY evidence. See [Darwin qualification history](TERMINAL-QUALIFICATION.md).
