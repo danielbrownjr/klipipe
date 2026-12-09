@@ -30,9 +30,14 @@ uv pip install --python "$bench/venv/bin/python" \
 
 The runner checks that the installed distribution identifies the supplied
 wheel and that every installed Klipipe Python module matches the wheel.
-It records the actual wheel digest and the operator-provided source SHA.
-Bind that SHA to the artifact using the build evidence and source-byte
-verification described in the exact-wheel procedure. `--case` can be
+It records the actual wheel digest and a map of installed Python module
+SHA-256 digests under `wheel.installed_python_module_sha256`. The input
+`--source-revision` appears as `operator_reported_source_revision` in the
+configuration record. The benchmark verifies distribution identity and trial
+behavior. To verify the source binding, compare the module digests against
+the named Git archive and use the [artifact retention procedure](QUALIFICATION-ARTIFACTS.md).
+Treat `source_revision` in older configuration records as operator-reported.
+`--case` can be
 repeated to select a subset. This is a local benchmark with its own
 behavior checks and empirical results. It adds no timing or RSS thresholds
 to the normal automated suite.
