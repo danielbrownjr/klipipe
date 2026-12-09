@@ -700,3 +700,17 @@ The owner supplied the complete continuation for WP2–WP5. Released main is `75
 The four canonical references resolved. Issue #12 contains the contributor’s matrix/recorder proposal and the owner’s approval of hosted native ARM64. The PR and fork inventory has no implementation of that proposal available to integrate. The owner’s ARMv7 smoke remains partial evidence. This worktree has no authorized native ARM target. Use explicit operator provenance to separate native, emulated and unknown reports.
 
 SSH readback verified both historical tag targets. Fresh downloads of all six v0.1.1/v0.2.0 release assets matched their published sizes and digests and the qualified local bytes. The seven v0.1.1 job records match the expected candidate and succeeded, and the promoted tree equals the qualified tree. Retain the failed earlier Darwin run and mark the later hosted and owner evidence separately. Issue #7 confirms the owner-observed cross-client response and silent-command limitation. Next update install guidance and run the new qualification and drain fixtures.
+
+
+## 2026-12-09T00:07:35Z — Preserve the historical evidence and preflight exact builds
+
+The historical installation/evidence changes are checkpointed at `57fe25e26cab2eed19cf12fe316ef5ff443a4931`. A disposable install of the downloaded v0.2.0 wheel reported `klip 0.2.0` and passed the dependency check. Downloaded v0.1.1 job logs contained seven 92-test totals and no matched Node runtime deprecation warnings. The exact-build preflight initially failed offline because the copied cache did not index websockets 16.0 for this interpreter. A pinned, isolated cache fill restored the missing dependency. The pinned upstream output probe started from the verified source revisions with private namespaces. The focused new drain tests passed on previously qualified distributions. The larger local benchmark and recorder tests are in progress.
+
+
+## 2026-12-09T00:08:27Z — Record the upstream drain and resource results
+
+The pinned software-MCU run passed on `57fe25e26cab2eed19cf12fe316ef5ff443a4931`. It verified private namespaces and delivered 4,096 ordered records through each of a pipe and file with a completed result, alongside the previous partial execution, authorization and shutdown probes.
+
+All 36 synthetic benchmark verdicts passed across 12 workloads using the retained exact WP1 wheel. The raw matrix records its digest, timing, CPU, RSS and application bytes. The live-response p95s include 1.81 ms for low-rate follow, 1.98 ms for low-rate metadata, 4.87 ms for low-rate text and 2.42 ms across three observers. A paced reader reached 1,033.71 ms. These are local live-response measurements. Prior history polling measurements remain separate.
+
+The focused drain tests passed on both previously qualified installations. With a deliberately tiny progressing pipe reader, three Linux runs hit the existing write-granularity limit and preserved the known RPC result in stderr with an incomplete-output disclosure. This is a documented cutoff, so no runtime change follows from WP2. Next freeze the exact qualification checkpoint and run its installed suite.
