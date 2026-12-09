@@ -794,3 +794,10 @@ The 3.14.4 sdist passed the full suite, 203/203 in 108.496 s. The simultaneous 3
 ## 2026-12-09T00:32:09Z — Close the WP4 qualification checkpoint
 
 The exact serial wheel retry passed 203/203 in 92.109 s, matching the sdist's 203/203 in 108.496 s. The earlier interrupted wheel run remains recorded separately. Drive readback verified the 6,459-byte report and SHA-256 `00a2d35603851211e4123e3da266e86996d4f71425129ffbf91fd95eec7b73f8`. The v0.4.0 artifacts are provisional and unpublished. WP4 requires independent editor review and hosted/native platform gates. Next investigate read-only completion separately, without modifying its product implementation.
+
+
+## 2026-12-09T00:54:06Z — Open WP6 Project Neon
+
+Neon starts from the frozen WP4 stack tip `153101d140ed3090def4546e5a5633973822d4e1`. Local and SSH readbacks match the four supplied feature heads and released main. Main retains its pre-existing ignore edit and two archives. Neon uses independent experimental worktrees. The core package, release metadata and historical branch heads are out of scope.
+
+Three executable design studies will use an identical synthetic clock, telemetry contract, launch surface and PTY recorder. Three implementations will independently explore layout and interaction on curses, prompt_toolkit, and Textual/Rich. Agent concepts intentionally share the fixture and task context. Establish their visual identities and baseline measurements before expanding the strongest candidate. No prototype will open printer or network connections.
