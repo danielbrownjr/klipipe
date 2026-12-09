@@ -1,5 +1,4 @@
 import random
-import termios
 import unittest
 
 from klipipe.editor import LineEditor
@@ -7,7 +6,7 @@ from klipipe.editor import LineEditor
 from .mock_moonraker import moonraker
 from .test_editor_model import feed
 from .test_interactive_editor import EditorPeer, Transcript
-from .test_terminal import PROMPT, terminal
+from .test_terminal import PROMPT, terminal, terminal_result
 
 
 ESC = "\x1b"
@@ -120,7 +119,8 @@ class EscapeRecoveryPTYTests(unittest.IsolatedAsyncioTestCase):
         state = {}
         async with moonraker(peer.handle) as url:
             async with terminal("--url", url, "--interactive", width=80, stdout="tty",
-                                env={"NO_COLOR": "1"}, echo=True, inspect_state=state) as (child, master):
+                                env={"NO_COLOR": "1"}, echo=True,
+                                inspect_state=state, supervise=True) as (child, master):
                 with Transcript(master) as display:
                     await display.wait(PROMPT)
                     for prior, sequence in enumerate((b"\x1bP", b"\x1b]", b"\x1bX")):
@@ -137,5 +137,7 @@ class EscapeRecoveryPTYTests(unittest.IsolatedAsyncioTestCase):
                     display.send(b"\x1b]\x04")
                     _, _, rendered = await display.finish(child)
                     self.assertEqual(child.returncode, 0, rendered[-400:])
-                    self.assertEqual(termios.tcgetattr(state["fd"]), state["initial_modes"])
+                    returncode, restored = await terminal_result(state)
+                    self.assertEqual(returncode, 0, rendered[-400:])
+                    self.assertEqual(restored, state["initial_modes"], state["raw_modes_after_exit"])
         self.assertEqual(peer.scripts, ["GET_POSITION"] * 3)

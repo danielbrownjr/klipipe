@@ -5,9 +5,13 @@ import random
 import re
 import shutil
 import signal
+import sys
+import tempfile
 import termios
 import unittest
+from collections import Counter
 from contextlib import asynccontextmanager, contextmanager, suppress
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -16,13 +20,42 @@ from websockets.exceptions import ConnectionClosed
 from klipipe.cli import EditedInput
 
 from .mock_moonraker import moonraker, notify, receive, reject, respond
-from .test_terminal import MOBILE_PROMPT, PROMPT, WAIT, plain, read_available, resize_terminal, terminal
+from .pty_session_owner import restored_terminal_modes
+from .test_terminal import (
+    MOBILE_PROMPT, PROMPT, WAIT, plain, read_available, resize_terminal, terminal, terminal_result,
+)
 
 
 CSI = re.compile(rb"\x1b\[[0-?]*[ -/]*[@-~]")
 UP, DOWN = b"\x1b[A", b"\x1b[B"
 LEFT, RIGHT = b"\x1b[D", b"\x1b[C"
 HOME, END, DELETE = b"\x1b[H", b"\x1b[F", b"\x1b[3~"
+
+
+def short_burst_diagnostics(raw, expected_count, output_flags):
+    """Summarize raw synthetic records without interpreting or repairing their bytes."""
+    labels = []
+    endings = Counter()
+    malformed = []
+    for record in re.finditer(rb"// record [^\n]*(?:\n|\Z)", raw):
+        line = record.group()
+        fields = re.fullmatch(rb"// record ([0-9]{5})(\r*\n)", line)
+        if fields is None:
+            endings["malformed"] += 1
+        else:
+            label, ending = fields.groups()
+            labels.append(int(label))
+            endings[repr(ending)] += 1
+        if (fields is None or len(ending) > 2) and len(malformed) < 8:
+            malformed.append(line[:64])
+    missing = sorted(set(range(expected_count)) - set(labels))
+    in_order = labels == list(range(expected_count))
+    return (
+        f"raw PTY bytes={len(raw)}, OPOST={bool(output_flags & termios.OPOST)}, "
+        f"ONLCR={bool(output_flags & termios.ONLCR)}, record endings={dict(endings)}, "
+        f"all labels in order={in_order}, missing labels={missing[:8]}, "
+        f"first malformed endings={malformed!r}"
+    )
 
 
 class Transcript:
@@ -183,14 +216,15 @@ class InteractiveEditorTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(pending, return_exceptions=True)
 
     @asynccontextmanager
-    async def session(self, peer, *, width=80, env=None, editing=True, force_compact=False, flags=()):
+    async def session(self, peer, *, width=80, env=None, editing=True, force_compact=False, flags=(),
+                      program=None, program_args=()):
         state = {"editing": editing}
         async with moonraker(peer.handle) as url:
             if force_compact:
                 flags = (*flags, "--mobile")
-            async with terminal("--url", url, "--interactive", *flags, width=width, stdout="tty",
+            async with terminal(*program_args, "--url", url, "--interactive", *flags, width=width, stdout="tty",
                                 env={"NO_COLOR": "1", **(env or {})}, echo=True,
-                                inspect_state=state) as (child, master):
+                                inspect_state=state, program=program, supervise=True) as (child, master):
                 with Transcript(master) as transcript:
                     prompt = MOBILE_PROMPT if width <= 40 or force_compact else PROMPT
                     await transcript.wait(prompt)
@@ -214,7 +248,9 @@ class InteractiveEditorTests(unittest.IsolatedAsyncioTestCase):
             transcript.send(send)
         _, _, display = await transcript.finish(child)
         self.assertEqual(child.returncode, code, display[-400:])
-        self.assertEqual(termios.tcgetattr(state["fd"]), state["initial_modes"])
+        returncode, restored = await terminal_result(state)
+        self.assertEqual(returncode, code, display[-400:])
+        self.assertEqual(restored, state["initial_modes"], state["raw_modes_after_exit"])
         self.assertEqual(b"\x1b[?2004h" in display, state["editing"])
         self.assertEqual(display.count(b"\x1b[?2004l"), int(state["editing"]))
         return display
@@ -323,7 +359,9 @@ class InteractiveEditorTests(unittest.IsolatedAsyncioTestCase):
             display.send(b"\x04")
             _, _, transcript = await display.finish(child)
             self.assertEqual(child.returncode, 0)
-            self.assertEqual(termios.tcgetattr(original["fd"]), original["initial_modes"])
+            returncode, restored = await terminal_result(original)
+            self.assertEqual(returncode, 0)
+            self.assertEqual(restored, original["initial_modes"], original["raw_modes_after_exit"])
             self.assertNotIn(b"\x1b[?2004h", transcript)
         self.assertEqual(peer.scripts, [])
 
@@ -379,41 +417,86 @@ class InteractiveEditorTests(unittest.IsolatedAsyncioTestCase):
             display.send(b"KEEP_DRAFT")
             await display.wait(PROMPT + b"KEEP_DRAFT")
             start = display.mark()
+            output_flags = termios.tcgetattr(original["fd"])[1]
             records = [f"// record {index:05d}\n".encode() for index in range(6000)]
             with display.pause():
                 for record in records:
                     await peer.live(record.decode().rstrip("\n"))
-            data = await display.wait(records[-1], PROMPT + b"KEEP_DRAFT", after=start)
-            self.assertEqual(re.findall(rb"// record [0-9]{5}\n", data), records)
+            try:
+                data = await display.wait(records[-1], PROMPT + b"KEEP_DRAFT", after=start)
+            except AssertionError as error:
+                diagnostic = short_burst_diagnostics(display.data[start:], len(records), output_flags)
+                raise AssertionError(f"{error}\n{diagnostic}") from error
+            received = re.findall(rb"// record [0-9]{5}\n", data)
+            if received != records:
+                diagnostic = short_burst_diagnostics(display.data[start:], len(records), output_flags)
+                self.assertEqual(received, records, diagnostic)
             await self.submit(peer, display, b"", "KEEP_DRAFT")
             await self.finish(child, display, original, 0, send=b"\x04")
         self.assertEqual(peer.scripts, ["KEEP_DRAFT"])
 
     async def test_overflow_retained_console_records_precede_mode_reset_and_diagnostic(self):
         peer = EditorPeer()
-        async with self.session(peer) as (child, display, original):
-            start = display.mark()
-            payload = "x" * 1024
-            with display.pause():
-                with suppress(ConnectionClosed):
-                    for index in range(5000):
-                        await peer.live(f"// cap {index:05d} {payload}")
-                # A completed send can still be buffered by the transport. Wait
-                # for the child to begin terminal cleanup before draining it.
+        with tempfile.TemporaryDirectory() as temporary:
+            receipt = Path(temporary, "pressure.jsonl")
+            probe = Path(__file__).with_name("pty_pressure_probe.py")
+            async with self.session(
+                peer, program=sys.executable, program_args=(str(probe), str(receipt)),
+            ) as (child, display, original):
+                start = display.mark()
+                payload = "x" * 1024
+                record_bytes = len(f"// cap 00000 {payload}\n".encode())
+                sent = 0
+
+                def events():
+                    if not receipt.exists():
+                        return []
+                    return [json.loads(line) for line in receipt.read_bytes().split(b"\n")[:-1]]
+
                 async def restored():
-                    while termios.tcgetattr(original["fd"]) != original["initial_modes"]:
+                    while not any(row["event"] == "restored" for row in events()):
+                        if child.returncode is not None:
+                            self.fail(f"child exited with {child.returncode} before restoration: {events()!r}")
                         await asyncio.sleep(0.01)
 
-                await asyncio.wait_for(restored(), WAIT)
-            await self.finish(child, display, original, 1)
-            data = plain(display.data[start:])
-            # A competing stderr write could insert PASTE_OFF inside a complete record.
-            rows = re.findall(rb"// cap ([0-9]{5}) (.*)\n", data)
-            self.assertGreater(len(rows), 100)
-            self.assertEqual([int(label) for label, _ in rows], list(range(len(rows))))
-            self.assertTrue(all(body == payload.encode() for _, body in rows))
-            self.assertGreater(data.index(b"\x1b[?2004l"), data.rindex(b"// cap "))
-            self.assertIn(b"stdout buffer limit reached; output may be incomplete", data)
+                with display.pause():
+                    with suppress(ConnectionClosed):
+                        for index in range(5000):
+                            await peer.live(f"// cap {index:05d} {payload}")
+                            sent += 1
+                    # A completed send does not prove receipt from the transport.
+                    # Wait for the child's measured overflow and restore path.
+                    try:
+                        await asyncio.wait_for(restored(), WAIT)
+                    except asyncio.TimeoutError:
+                        self.fail(f"terminal restoration stalled with reader paused, sent={sent}, "
+                                  f"child={child.returncode}, milestones={events()!r}")
+                    rows = events()
+                    self.assertTrue(any(row["event"] == "restoring" and row["active"] for row in rows), rows)
+                    failures = [row for row in rows if row["event"] == "writer-failure"]
+                    self.assertEqual(len(failures), 1, rows)
+                    failure = failures[0]
+                    self.assertEqual(failure["message"], "stdout buffer limit reached", rows)
+                    self.assertFalse(failure["stop"], rows)
+                    queued = failure["submitted"] - failure["delivered"]
+                    self.assertLess(failure["batches"], rows[0]["max_batches"], rows)
+                    self.assertLessEqual(queued, rows[0]["max_buffer_bytes"], rows)
+                    self.assertGreater(queued + record_bytes, rows[0]["max_buffer_bytes"], rows)
+                    restoration = next(row for row in rows if row["event"] == "restored")
+                    self.assertTrue(restoration["foreground"], rows)
+                    self.assertTrue(restoration["matches_saved"], rows)
+                    _, settled = restored_terminal_modes(original["fd"], original["initial_modes"])
+                    self.assertEqual(settled, original["initial_modes"], rows)
+                await self.finish(child, display, original, 1)
+                self.assertEqual(events()[-1]["code"], 1, events())
+                data = plain(display.data[start:])
+                # A competing stderr write could insert PASTE_OFF inside a complete record.
+                rows = re.findall(rb"// cap ([0-9]{5}) (.*)\n", data)
+                self.assertGreater(len(rows), 100)
+                self.assertEqual([int(label) for label, _ in rows], list(range(len(rows))))
+                self.assertTrue(all(body == payload.encode() for _, body in rows))
+                self.assertGreater(data.index(b"\x1b[?2004l"), data.rindex(b"// cap "))
+                self.assertIn(b"stdout buffer limit reached; output may be incomplete", data)
         self.assertEqual(peer.scripts, [])
 
     @unittest.skipUnless(shutil.which("bash"), "requires Bash job control")
@@ -485,12 +568,12 @@ class InteractiveEditorTests(unittest.IsolatedAsyncioTestCase):
                     elif termination == "terminate":
                         display.send(b"\r")
                         self.assertEqual(await peer.next_script(), "DO_NOT_REPEAT")
-                        child.send_signal(signal.SIGTERM)
+                        os.kill(original["pid"], signal.SIGTERM)
                         captured = await self.finish(child, display, original, 143)
                         self.assertIn(b"outcome unknown", captured)
                     elif termination in {"hangup", "quit"}:
                         signum = signal.SIGHUP if termination == "hangup" else signal.SIGQUIT
-                        child.send_signal(signum)
+                        os.kill(original["pid"], signum)
                         await self.finish(child, display, original, 128 + signum)
                     else:
                         await peer.socket.close(code=1012, reason="synthetic restart")

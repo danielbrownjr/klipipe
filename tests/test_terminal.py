@@ -1,3 +1,4 @@
+import ast
 import asyncio
 import errno
 import fcntl
@@ -13,12 +14,13 @@ import subprocess
 import sys
 import termios
 import unittest
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from .mock_moonraker import moonraker, notify, receive, reject, respond
+from .pty_session_owner import restored_terminal_modes
 
 
 PROMPT = b"klip> "
@@ -42,6 +44,7 @@ ACQUIRE_TTY = CONTROLLING_TTY + "os.execvp('klip', ['klip', *sys.argv[1:]])"
 ACQUIRE_PROGRAM_TTY = CONTROLLING_TTY + (
     "os.execvp(sys.argv[1], sys.argv[1:])"
 )
+PTY_SESSION_OWNER = Path(__file__).with_name("pty_session_owner.py")
 
 
 def plain(data):
@@ -145,9 +148,24 @@ async def communicate_terminal(process, master):
         loop.remove_reader(master)
 
 
+async def session_report(state):
+    record = await asyncio.wait_for(state["reports"].readline(), WAIT)
+    if not record:
+        raise AssertionError("PTY session owner closed its report pipe")
+    return json.loads(record)
+
+
+async def terminal_result(state):
+    report = await session_report(state)
+    state["raw_modes_after_exit"] = ast.literal_eval(report["raw_modes"])
+    return report["returncode"], ast.literal_eval(report["modes"])
+
+
 @asynccontextmanager
 async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty", env=None, echo=False,
-                   inspect_state=None, program=None):
+                   inspect_state=None, program=None, supervise=False):
+    if supervise and inspect_state is None:
+        raise ValueError("a supervised PTY requires inspection state")
     environment = os.environ.copy()
     for key in ("MOONRAKER_API_KEY", "MOONRAKER_ACCESS_TOKEN", "NO_COLOR",
                 "PYTHONPATH", "COLUMNS", "LINES"):
@@ -157,6 +175,7 @@ async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty"
     environment.update(env or {})
     master, slave = pty.openpty()
     inspection_fd = None
+    report_transport = None
     try:
         try:
             os.set_blocking(master, False)
@@ -171,21 +190,45 @@ async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty"
             modes[6][termios.VINTR] = b"\x03"
             termios.tcsetattr(slave, termios.TCSANOW, modes)
             if inspect_state is not None:
-                # Restoration tests keep the line discipline alive after
-                # child exit and drain the master without waiting for its EOF.
+                # A duplicate supports live inspection. Darwin can revoke
+                # it when the controlling session owner exits.
                 inspection_fd = os.dup(slave)
                 inspect_state.update(fd=inspection_fd, initial_modes=termios.tcgetattr(inspection_fd))
-            shim = (ACQUIRE_TTY, *args) if program is None else (ACQUIRE_PROGRAM_TTY, program, *args)
-            process = await asyncio.create_subprocess_exec(
-                sys.executable, "-c", *shim,
+            streams = dict(
                 stdin=slave, stdout=slave if stdout == "tty" else stdout,
-                stderr=slave if stderr == "tty" else stderr,
-                start_new_session=True, env=environment,
+                stderr=slave if stderr == "tty" else stderr, start_new_session=True, env=environment,
             )
+            if supervise:
+                read_fd, report_fd = os.pipe()
+                pipe = os.fdopen(read_fd, "rb", buffering=0)
+                try:
+                    reader = asyncio.StreamReader()
+                    report_transport, _ = await asyncio.get_running_loop().connect_read_pipe(
+                        lambda: asyncio.StreamReaderProtocol(reader), pipe,
+                    )
+                    inspect_state["reports"] = reader
+                    process = await asyncio.create_subprocess_exec(
+                        sys.executable, PTY_SESSION_OWNER, str(report_fd), program or "klip", *args,
+                        pass_fds=(report_fd,), **streams,
+                    )
+                finally:
+                    os.close(report_fd)
+                    if report_transport is None:
+                        pipe.close()
+            else:
+                shim = (ACQUIRE_TTY, *args) if program is None else (ACQUIRE_PROGRAM_TTY, program, *args)
+                process = await asyncio.create_subprocess_exec(sys.executable, "-c", *shim, **streams)
         finally:
             os.close(slave)
         original_error = None
         try:
+            if supervise:
+                report = await session_report(inspect_state)
+                inspect_state["pid"] = report["pid"]
+                if report["foreground"] != report["pid"]:
+                    raise AssertionError("PTY test command did not receive foreground ownership")
+                if ast.literal_eval(report["initial_modes"]) != inspect_state["initial_modes"]:
+                    raise AssertionError("PTY modes changed before the test command started")
             yield process, master
         except BaseException as error:
             original_error = error
@@ -193,10 +236,11 @@ async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty"
         finally:
             if process.returncode is None:
                 try:
-                    try:
-                        process.kill()
-                    except ProcessLookupError:
-                        pass
+                    with suppress(ProcessLookupError):
+                        if supervise and "pid" in inspect_state:
+                            os.killpg(inspect_state["pid"], signal.SIGKILL)
+                        else:
+                            process.kill()
                     await communicate_terminal(process, master)
                 except Exception as cleanup_error:
                     if original_error is None:
@@ -204,12 +248,48 @@ async def terminal(*args, width=72, stdout=asyncio.subprocess.PIPE, stderr="tty"
                     if hasattr(original_error, "add_note"):
                         original_error.add_note(f"PTY subprocess cleanup also failed: {cleanup_error!r}")
     finally:
+        if report_transport is not None:
+            report_transport.close()
         if inspection_fd is not None:
             os.close(inspection_fd)
         os.close(master)
 
 
 class TerminalTests(unittest.IsolatedAsyncioTestCase):
+    async def test_supervised_snapshot_detects_modes_left_by_a_reaped_child(self):
+        state = {}
+        program = (
+            "import termios; "
+            "modes = termios.tcgetattr(0); "
+            "modes[3] &= ~termios.ECHO; "
+            "termios.tcsetattr(0, termios.TCSANOW, modes)"
+        )
+        async with terminal("-c", program, program=sys.executable, echo=True,
+                            inspect_state=state, supervise=True) as (owner, master):
+            await communicate_terminal(owner, master)
+            returncode, after = await terminal_result(state)
+        self.assertEqual(owner.returncode, returncode)
+        self.assertEqual(returncode, 0)
+        self.assertNotEqual(owner.pid, state["pid"])
+        expected = state["initial_modes"].copy()
+        expected[3] &= ~termios.ECHO
+        self.assertNotEqual(expected, state["initial_modes"])
+        self.assertEqual(after, expected)
+
+    def test_darwin_pending_input_is_settled_without_masking_other_mode_changes(self):
+        initial = [0, 0, 0, termios.ICANON | termios.ECHO, 0, 0, []]
+        pending = initial.copy()
+        pending[3] |= termios.PENDIN
+        mismatch = pending.copy()
+        mismatch[3] &= ~termios.ECHO
+        with patch("tests.pty_session_owner.sys") as system:
+            system.platform = "darwin"
+            with patch("tests.pty_session_owner.termios.tcgetattr", side_effect=(pending, initial, mismatch)):
+                with patch("tests.pty_session_owner.fcntl.ioctl") as ioctl:
+                    self.assertEqual(restored_terminal_modes(42, initial), (pending, initial))
+                    self.assertEqual(restored_terminal_modes(42, initial), (mismatch, mismatch))
+                    ioctl.assert_called_once_with(42, termios.FIONREAD, struct.pack("i", 0))
+
     async def test_teardown_keeps_the_original_failure_if_reaping_reports_an_error(self):
         finish = communicate_terminal
 
