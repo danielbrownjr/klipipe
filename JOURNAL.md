@@ -811,3 +811,24 @@ All four canonical references resolved. PHASEGLASS explores an original curses i
 ## 2026-12-09T01:00:26Z — Review the three actual wide displays
 
 All three concepts ran on real disposable PTYs and produced inspectable 120×36 screens. PHASEGLASS used three distinct thermal scopes, FIELDNOTES separated a dense evidence ledger from its inspector, and PARALLAX put a large thermal plot over a flight strip. The initial capture font lacked Braille glyphs and showed boxes. The renderer now draws Braille pixels directly from the received code points. A second capture attempt caught a harness variable shadowing error, now corrected. These were evidence tooling failures, not prototype failures. Next freeze each exact concept and apply the same benchmark workload before selection.
+
+
+## 2026-12-09T01:02:05Z — Select PHASEGLASS for the expanded demonstration
+
+All three frozen builds produced wide, 80×24, 40×20 and interaction captures. The compact comparison retained the concepts' different priorities. PHASEGLASS held a readable plot, all three current thermal values and data age without hiding its controls. FIELDNOTES had the strongest inspection workflow but relegated graphs to sparklines. PARALLAX had a cohesive theme and adaptive focus, with lower simultaneous thermal detail.
+
+The actual interaction captures showed approximately 8 ms for the PHASEGLASS scope, 11 ms for FIELDNOTES pinning and 56 ms for PARALLAX isolation. In observed idle and active runs PHASEGLASS started near 63–67 ms, ahead of the others, and needed no additional Python distributions. The wider comparison matrix continues against the frozen refs. Select PHASEGLASS as the display/runtime foundation and adapt the separate diagnostic workflow from FIELDNOTES. The selected worktree starts at the exact PHASEGLASS product checkpoint. No rejected concept is changed for this expansion.
+
+
+## 2026-12-09T01:05:56Z — Record comparative results and integrate selected views
+
+The frozen matrix completed 42/42 launches and terminal restoration checks. At 120×36, the ready-run medians were approximately 67/161/360 ms to the first visible synthetic label for PHASEGLASS/FIELDNOTES/PARALLAX. Median sampled peak RSS was 17,228/47,120/42,476 KiB. PARALLAX handled the resize signal quickly but emitted much more terminal output, while PHASEGLASS and FIELDNOTES both responded well to the distinguishing key under burst load. All three retained 130 and 143 on the corresponding signal trials.
+
+The selected expansion now has separate console, catalog and comparison pages. The acquisition clock is independent of display timing, and idle/outage presentation is capped at 2 Hz. The console assigns the explicit mock submission to Ctrl-G, so a line break in pasted text cannot submit. Palette Enter is a draft-only operation. A separately run immutable WP4 wheel suite completed 203/203 on Python 3.10.22 in 94.623 seconds with only the core package and websockets in that environment.
+
+
+## 2026-12-09T01:10:20Z — Freeze selected PHASEGLASS for exact qualification
+
+The first selected run passed all 28 PTY cases, covering the seven requested dimensions, smaller fallback, resize, data loss states, explicit console send, paste, three display modes, observation disclosure and exact Afterimage. The 14 selected unit tests passed on CPython 3.14.4. A real capture shows one local mock reply from Ctrl-G and a draft-only palette selection. The visual Afterimage rounding example retains 0.5500000000000002 at 32×16.
+
+FIELDNOTES exposed an incomplete-fixture naming error in focused testing. Its follow-up checkpoint uses the shipped leaked-before/mixed-after pair, separately verified at 80×24. Its earlier dashboard benchmark remains recorded against the pre-correction digest. The selected code and test harness are ready to freeze. Next verify exact 3.10 visuals, run sustained/slow-reader probes, and build a reproducible source bundle.

@@ -56,7 +56,7 @@ def color(name, default):
     return default
 
 
-def screenshot(screen, path):
+def paint(screen):
     fontpath = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
     font = ImageFont.truetype(fontpath, 15)
     bold = ImageFont.truetype(fontpath.replace("Mono.ttf", "Mono-Bold.ttf"), 15)
@@ -83,7 +83,11 @@ def screenshot(screen, path):
                         draw.ellipse((dx, dy, dx + 2, dy + 2), fill=fg)
             elif data.data and data.data != " ":
                 draw.text((box[0], box[1] + 1), data.data, font=bold if data.bold else font, fill=fg)
-    image.save(path.with_suffix(".png"))
+    return image
+
+
+def screenshot(screen, path):
+    paint(screen).save(path.with_suffix(".png"))
     path.with_suffix(".txt").write_text("\n".join(line.rstrip() for line in screen.display) + "\n")
 
 
@@ -125,10 +129,17 @@ def trial(args):
     before_action = ""
     previous_usage = None
     captured = False
+    animation = []
+    next_image = 0.0
+    actions = args.step
+    action_cursor = 0
     try:
         while time.monotonic() - start < max(8, args.duration + 5):
             now = time.monotonic()
-            ready = select.select((master, read_trace), (), (), SAMPLE_PERIOD)[0]
+            withheld = (first_at and args.reader_delay and
+                        .3 <= now - first_at < .3 + args.reader_delay)
+            descriptors = (read_trace,) if withheld else (master, read_trace)
+            ready = select.select(descriptors, (), (), SAMPLE_PERIOD)[0]
             for fd in ready:
                 try:
                     block = os.read(fd, 65536)
@@ -167,6 +178,13 @@ def trial(args):
                 payload = bytes.fromhex(args.key_hex)
                 os.write(master, payload)
                 keys_sent = sent_at = now
+            if first_at and action_cursor < len(actions) and now - first_at >= actions[action_cursor][0]:
+                os.write(master, actions[action_cursor][1])
+                action_cursor += 1
+            if (args.animation and first_at and not signal_at and len(animation) < 40
+                    and now >= next_image):
+                animation.append(paint(screen).convert("P", palette=Image.Palette.ADAPTIVE, colors=160))
+                next_image = now + .24
             if first_at and args.resize and not resize_at and now - first_at >= args.duration * .62:
                 changed_width, changed_height = map(int, args.resize.split("x"))
                 resize(slave, changed_width, changed_height)
@@ -203,6 +221,9 @@ def trial(args):
                     if record.get("event") == event and record.get("ns", 0) / 1e9 >= timestamp]
         return round(min(eligible) * 1000, 3) if timestamp and eligible else None
 
+    if args.animation and animation:
+        animation[0].save(args.animation, save_all=True, append_images=animation[1:],
+                          duration=240, loop=0, optimize=True)
     return {
         "size": args.size, "scenario": args.scenario, "fps_configured": args.fps,
         "elapsed_s": round(exit_at - start, 4),
@@ -217,6 +238,9 @@ def trial(args):
         "output_bytes": output_bytes, "frames": sum(item.get("event") == "frame" for item in records),
         "terminal_restored": before == after, "alternate_exited": b"\x1b[?1049l" in raw_tail,
         "exit": child.returncode, "synthetic_seen": bool(first_at),
+        "mock_requests": sum(item.get("event") == "submit" for item in records),
+        "mock_sizes": [item.get("size") for item in records if item.get("event") == "submit"],
+        "animation_frames": len(animation),
         "capture_completed": captured,
     }
 
@@ -235,12 +259,20 @@ def main():
     parser.add_argument("--duration", type=float, default=1.7)
     parser.add_argument("--key-hex")
     parser.add_argument("--visible")
+    parser.add_argument("--reader-delay", type=float, default=0, help="timed PTY reader pause after startup")
     parser.add_argument("--resize")
     parser.add_argument("--quit", choices=("key", "int", "term"), default="key")
     parser.add_argument("--quit-hex", default="71")
     parser.add_argument("--capture")
+    parser.add_argument("--animation")
+    parser.add_argument("--step", action="append", default=[], metavar="SECONDS:HEX")
     parser.add_argument("--single-cpu", action="store_true")
     args = parser.parse_args()
+    try:
+        args.step = sorted((float(offset), bytes.fromhex(payload))
+                           for offset, payload in (item.split(":", 1) for item in args.step))
+    except ValueError:
+        parser.error("--step expects SECONDS:HEX")
     if args.single_cpu:
         os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
     data = trial(args)

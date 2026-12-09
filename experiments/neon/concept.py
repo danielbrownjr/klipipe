@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import curses
 import os
+from pathlib import Path
+import sys
 import time
 import unicodedata
 from collections import deque
@@ -12,6 +14,11 @@ from copy import deepcopy
 from graphs import braille, spark
 from model import Demo
 from trace import install_signals, mark
+from workbench_views import afterimage, console, palette
+from workspace import Workspace
+
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 CHANNELS = ("hotend", "bed", "chamber")
@@ -24,6 +31,12 @@ INSTRUMENT_256 = (235, 102, 230, 145, 187, 179, 167, 151)
 NEON_BASIC = (0, 4, 7, 7, 6, 3, 1, 5)
 INSTRUMENT_BASIC = (0, 2, 7, 7, 2, 3, 1, 6)
 ROLES = ("base", "edge", "type", "dim", "live", "target", "warn", "accent")
+EDITOR_KEYS = {
+    curses.KEY_LEFT: "left", curses.KEY_RIGHT: "right", curses.KEY_HOME: "home",
+    curses.KEY_END: "end", curses.KEY_UP: "up", curses.KEY_DOWN: "down",
+    curses.KEY_DC: "delete", curses.KEY_BACKSPACE: "backspace",
+}
+CASES = ("rounding", "mixed", "restored", "leaked")
 ASCII_SYMBOLS = str.maketrans({"—": "-", "–": "-", "◇": "*", "·": ".", "↗": "T",
                                 "°": " ", "↑": "^", "↓": "v", "×": "x", "…": "~"})
 
@@ -159,6 +172,15 @@ class Phaseglass:
         self.s.theme(options.theme)
         self.options = options
         self.demo = Demo(options.seed, options.scenario)
+        self.workspace = Workspace(self.demo, ROOT)
+        self.console_warning = ""
+        self.observation_filter = 0
+        self.editing = False
+        self.query = ""
+        self.query_cursor = 0
+        self.match_index = 0
+        self.comparison_case = 0
+        self.comparisons = {}
         self.frozen = None
         self.page = "deck"
         self.channel = 0
@@ -181,7 +203,13 @@ class Phaseglass:
             self.exit_status = 128 + signum
 
     def key(self, key):
-        if key in ("q", "\x11"):
+        if key == "\x11":
+            self.quit()
+        elif self.page == "console" and self.editing:
+            self.console_key(key)
+        elif self.page == "palette" and self.palette_key(key):
+            return
+        elif key == "q":
             self.quit()
         elif key == "d":
             self.page = "deck"
@@ -190,13 +218,25 @@ class Phaseglass:
         elif key == "o":
             self.page, self.scroll = "observer", 0
         elif key == "c":
-            self.page, self.scroll = "responses", 0
+            self.page, self.scroll, self.editing = "console", 0, False
+        elif key == "p":
+            self.page, self.editing = "palette", False
+            self.query, self.query_cursor, self.match_index = "", 0, 0
+        elif key == "a":
+            self.page = "afterimage"
+        elif key == "i" and self.page == "console":
+            self.editing = True
+        elif key in ("[", "]") and self.page == "afterimage":
+            self.comparison_case = (self.comparison_case + (1 if key == "]" else -1)) % len(CASES)
         elif key in ("?", "h"):
             self.page = "help"
         elif key == "s":
             self.autoscale = not self.autoscale
         elif key == "v":
-            self.disclose = not self.disclose
+            self.disclose = self.workspace.toggle_observation_text()
+        elif key == "x" and self.page == "observer":
+            self.observation_filter = (self.observation_filter + 1) % 4
+            self.scroll = 0
         elif key == "t":
             self.theme = THEMES[(THEMES.index(self.theme) + 1) % len(THEMES)]
             self.s.theme(self.theme)
@@ -206,10 +246,89 @@ class Phaseglass:
             self.channel = int(key) - 1
         elif key in (curses.KEY_UP, curses.KEY_DOWN):
             step = -1 if key == curses.KEY_UP else 1
-            if self.page in ("observer", "responses"):
+            if self.page in ("observer", "console"):
                 self.scroll = max(0, min(len(self.shown.events), self.scroll - step))
             else:
                 self.channel = (self.channel + step) % len(CHANNELS)
+
+    def console_key(self, key):
+        result = None
+        if self.workspace.pasting:
+            if isinstance(key, str):
+                result = self.workspace.edit(key)
+        elif key == "\t":
+            self.editing = False
+        elif key == "\x07":
+            reply = self.workspace.submit()
+            if reply:
+                self.console_warning = ""
+                mark(self.options, "submit", count=self.workspace.request_count,
+                     size=len(self.workspace.endpoint.requests[-1]))
+        elif key in EDITOR_KEYS:
+            result = self.workspace.edit(EDITOR_KEYS[key])
+        elif isinstance(key, str):
+            result = self.workspace.edit(key)
+        if result and result[0] == "warning":
+            self.console_warning = result[1]
+
+    def palette_key(self, key):
+        if key == "i" and not self.editing:
+            self.editing = True
+        elif key in ("\t", "\x1b") and self.editing:
+            self.editing = False
+        elif key in (curses.KEY_UP, curses.KEY_DOWN):
+            matches = self.workspace.suggest(self.query)
+            delta = 1 if key == curses.KEY_DOWN else -1
+            self.match_index = max(0, min(len(matches) - 1, self.match_index + delta))
+        elif key in ("\n", "\r", curses.KEY_ENTER):
+            matches = self.workspace.suggest(self.query)
+            if matches and self.workspace.choose(matches[min(self.match_index, len(matches) - 1)][0]):
+                self.page, self.editing = "console", False
+        elif self.editing:
+            if key in (curses.KEY_BACKSPACE, "\b", "\x7f") and self.query_cursor:
+                self.query = self.query[:self.query_cursor - 1] + self.query[self.query_cursor:]
+                self.query_cursor -= 1
+            elif key == curses.KEY_LEFT:
+                self.query_cursor = max(0, self.query_cursor - 1)
+            elif key == curses.KEY_RIGHT:
+                self.query_cursor = min(len(self.query), self.query_cursor + 1)
+            elif (isinstance(key, str) and key.isascii() and (key.isalnum() or key == "_")
+                  and len(self.query) < 64):
+                self.query = self.query[:self.query_cursor] + key + self.query[self.query_cursor:]
+                self.query_cursor += 1
+            self.match_index = 0
+        else:
+            return False
+        return True
+
+    def workbench(self):
+        screen = self.s
+        if self.page == "console":
+            output = [f"{event.tick:04} {'LOCAL' if event.source == 'mock' else 'LIVE'}  "
+                      f"{event.text or 'response · metadata only'}" for event in self.workspace.console()]
+            if self.console_warning:
+                output.append(f"Draft · {self.console_warning}")
+            if self.scroll:
+                offset = min(self.scroll, max(0, len(output) - 1))
+                output = output[:len(output) - offset] + [f"History · {offset} newer records"]
+            console(screen, self.workspace.draft, self.workspace.cursor,
+                    self.editing, output, self.workspace.request_count)
+        elif self.page == "palette":
+            palette(screen, self.query, self.query_cursor, self.editing,
+                    self.workspace.suggest(self.query), self.match_index, self.workspace.catalog_status)
+        elif self.page == "afterimage":
+            case = CASES[self.comparison_case]
+            if case not in self.comparisons:
+                self.comparisons[case] = self.workspace.afterimage(case)
+            comparison = self.comparisons[case]
+            rows = [(row.field.removeprefix("gcode_move."), row.before or "—", row.after or "—",
+                     "changed · rounding" if row.rounding else row.disposition)
+                    for row in comparison.rows]
+            count_line = comparison.output.strip().splitlines()[-1]
+            disposition = f"{count_line} · code {comparison.code}"
+            afterimage(screen, case, comparison.before_at, comparison.after_at, rows, disposition)
+        else:
+            self.dashboard()
 
     def header(self):
         s = self.s
@@ -224,27 +343,33 @@ class Phaseglass:
         s.right(0, s.w - 1, "SYNTHETIC" if compact else "SYNTHETIC TELEMETRY", "target",
                 23 if s.w >= 36 else 13)
         detail = f"{symbol} {connection} · {state}"
-        freeze = "HOLD" if self.frozen is not None else f"{self.options.fps} fps"
+        freeze = "HOLD" if self.frozen is not None else f"{self.options.fps} fps max"
         if s.w < 36:
             s.put(1, 1, detail, "warn" if symbol == "!" else "live", width=s.w - 2)
             if self.frozen is not None:
                 s.right(1, s.w - 1, freeze, "target", cells(detail) + 2)
         else:
             s.put(1, 1, detail, "warn" if symbol == "!" else "live", width=s.w - 14)
-            s.right(1, s.w - 1, f"{freeze} / {frame.tick:04d}", "dim", max(20, s.w - 26))
+            theme = f"{self.theme.upper()} / " if s.w >= 68 else ""
+            s.right(1, s.w - 1, f"{theme}{freeze} / {frame.tick:04d}", "dim", max(20, s.w - 40))
         s.rule(2, 0, s.w)
 
     def footer(self):
         s = self.s
         s.rule(s.h - 2, 0, s.w)
-        if s.w >= 64:
-            legend = "d Deck   f Scope   o Observe   c Responses   v Text   ? Keys   q Exit"
+        if self.editing and self.page == "console":
+            legend = "Tab leave  ^G Send  ↑↓ Recall"
+        elif self.editing and self.page == "palette":
+            legend = "Tab leave  Enter copy  ↑↓ Select"
+        elif s.w >= 70:
+            legend = ("d Deck  f Scope  c Console  o Observe  p Palette  a Afterimage  t Theme  ? Help  q Exit"
+                      if s.w >= 91 else "d Deck f Scope c Console o Obs p Palette a Diff t Theme ? q")
         elif s.w >= 43:
-            legend = "d Deck  f Scope  o Observe  ? Keys  q Exit"
+            legend = "d Deck  c Con  o Obs  p Pal  a Diff  ? Keys"
         elif s.w >= 40:
-            legend = "d Deck  f Scope  o Log  ? Keys  q Exit"
+            legend = "d Deck c Con o Obs p Pal a Diff ? q"
         else:
-            legend = "d Deck f Scope o Log ? q Exit"
+            legend = "d Deck c/o/p/a ? Help q Exit"
         s.put(s.h - 1, 1, legend, "accent")
 
     def range_for(self, key, readings, target):
@@ -357,9 +482,10 @@ class Phaseglass:
         s = self.s
         title = "LIVE RESPONSES" if responses else "OBSERVER / ACTIVITY"
         s.panel(y, x, h, w, title)
-        records = list(self.shown.events)
-        if responses:
-            records = [event for event in records if self.event_label(event)[0] == "R"]
+        records = [event for event in self.shown.events if event.source != "mock"]
+        if detailed and self.observation_filter:
+            wanted = ("", "response", "history", "session")[self.observation_filter]
+            records = [event for event in records if event.source == wanted]
         if detailed and self.scroll:
             records = records[:-self.scroll]
         rows = h - (5 if detailed else 2)
@@ -373,9 +499,10 @@ class Phaseglass:
             s.put(y + 2, x + 2, "No activity in this window", "dim", width=w - 4)
         if detailed:
             s.rule(y + h - 4, x + 2, w - 4)
-            mode = "MESSAGE BODIES VISIBLE" if self.disclose else "METADATA ONLY"
-            s.put(y + h - 3, x + 2, mode, "target", width=w - 4)
-            s.put(y + h - 2, x + 2, "R live   H history   ! boundary   v toggle text", "dim", width=w - 4)
+            mode = "BODIES VISIBLE" if self.disclose else "METADATA ONLY"
+            source = ("ALL", "LIVE", "HISTORY", "SESSION")[self.observation_filter]
+            s.put(y + h - 3, x + 2, f"{mode} · {source}", "target", width=w - 4)
+            s.put(y + h - 2, x + 2, "R live H history ! gap  x filter v text", "dim", width=w - 4)
 
     def dashboard(self):
         s = self.s
@@ -445,10 +572,10 @@ class Phaseglass:
                 self.focus()
             elif self.page == "help":
                 self.help()
-            elif self.page in ("observer", "responses"):
-                self.event_panel(3, 0, s.h - 5, s.w, detailed=True, responses=self.page == "responses")
+            elif self.page == "observer":
+                self.event_panel(3, 0, s.h - 5, s.w, detailed=True)
             else:
-                self.dashboard()
+                self.workbench()
             self.footer()
         s.window.noutrefresh()
         curses.doupdate()
@@ -470,27 +597,56 @@ def run(options):
         ui = Phaseglass(window, options)
         install_signals(ui.quit)
         ui.draw()
-        period = 1.0 / options.fps
-        next_frame = time.monotonic() + period
-        while not ui.finished:
-            remaining = next_frame - time.monotonic()
-            window.timeout(max(0, min(100, round(remaining * 1000))))
+        # Acquisition and presentation have separate deadlines. Late ticks
+        # coalesce instead of building a render backlog.
+        sample_period = .1
+        render_period = 1.0 / options.fps
+        if options.scenario in ("idle", "disconnected"):
+            render_period = max(.5, render_period)
+        now = time.monotonic()
+        next_sample, next_draw = now + sample_period, now + render_period
+        dirty = False
+        try:
+            os.write(sys.stdout.fileno(), b"\x1b[?2004h")
+            while not ui.finished:
+                deadline = min(next_sample, next_draw) if dirty else next_sample
+                wait = max(1, min(100, round((deadline - time.monotonic()) * 1000)))
+                window.timeout(wait)
+                try:
+                    key = window.get_wch()
+                except curses.error:
+                    key = None
+                now = time.monotonic()
+                keys = [key] if key is not None else []
+                if keys:
+                    window.timeout(0)
+                    for _ in range(63):
+                        try:
+                            keys.append(window.get_wch())
+                        except curses.error:
+                            break
+                for pressed in keys:
+                    if pressed != curses.KEY_RESIZE:
+                        ui.key(pressed)
+                    if ui.finished:
+                        break
+                if now >= next_sample:
+                    next_sample = now + sample_period
+                    ui.evolve()
+                    dirty = True
+                if not ui.finished and (keys or (dirty and now >= next_draw)):
+                    ui.draw()
+                    dirty = False
+                    next_draw = now + render_period
+                    if curses.KEY_RESIZE in keys:
+                        mark(options, "resize", cols=ui.s.w, rows=ui.s.h)
+                    if any(pressed != curses.KEY_RESIZE for pressed in keys):
+                        mark(options, "input", cols=ui.s.w, rows=ui.s.h)
+        finally:
             try:
-                key = window.get_wch()
-            except curses.error:
-                key = None
-            now = time.monotonic()
-            if key is not None and key != curses.KEY_RESIZE:
-                ui.key(key)
-            timer = now >= next_frame
-            if timer:
-                next_frame = now + period
-                ui.evolve()
-            if not ui.finished and (timer or key is not None):
-                ui.draw()
-                if key is not None:
-                    mark(options, "resize" if key == curses.KEY_RESIZE else "input",
-                         cols=ui.s.w, rows=ui.s.h)
+                os.write(sys.stdout.fileno(), b"\x1b[?2004l")
+            except OSError:
+                pass
         return ui.exit_status
 
     return curses.wrapper(main)
