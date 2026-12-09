@@ -33,7 +33,8 @@ class StreamWriter:
         self.condition = threading.Condition()
         self.batches: deque[tuple[int, bytearray]] = deque()
         self.stopped = False
-        self.watching = False
+        self.watchers = 0
+        self.paused = False
         self.submitted = self.delivered = 0
         self.fd = None
         self.terminal_fd = None
@@ -67,9 +68,18 @@ class StreamWriter:
     def write(self, text: str, *, result: bool = False) -> int | None:
         return self._queue(text, self.fd, self.encoder, result=result)
 
-    def write_terminal(self, text: str) -> int | None:
+    def write_terminal(self, text: str, *, final: bool = False) -> int | None:
         """Order presentation on a shared tty without changing its stderr descriptor."""
-        return self._queue(text, self.terminal_fd, self.terminal_encoder, result=False)
+        return self._queue(text, self.terminal_fd, self.terminal_encoder, result=final)
+
+    def terminal_backlogged(self) -> bool:
+        with self.condition:
+            return self.submitted - self.delivered >= BATCH_BYTES
+
+    def pause_terminal(self, paused: bool) -> None:
+        with self.condition:
+            self.paused = paused
+            self.condition.notify()
 
     def _queue(self, text: str, fd, encoder, *, result: bool) -> int | None:
         if self.stopped or (self.failed.done() and not result):
@@ -108,14 +118,14 @@ class StreamWriter:
             pending = pending[size:]
 
     async def drain(self, target: int | None = None, *, idle: float = DRAIN_TIMEOUT,
-                    maximum: float = MAX_DRAIN_TIME) -> bool:
+                    maximum: float = MAX_DRAIN_TIME, fail_on_timeout: bool = True) -> bool:
         # Wait through a captured byte offset, even if live output keeps arriving.
         if target is None:
             target = self.submitted
         hard_deadline = self.loop.time() + maximum
         previous = -1
         with self.condition:
-            self.watching = True
+            self.watchers += 1
         try:
             while True:
                 self.changed.clear()
@@ -131,7 +141,8 @@ class StreamWriter:
                     idle_deadline = now + idle
                 deadline = min(idle_deadline, hard_deadline)
                 if now >= deadline:
-                    self._fail(f"{self.name} drain timed out")
+                    if fail_on_timeout:
+                        self._fail(f"{self.name} drain timed out")
                     return False
                 alarm = self.loop.call_at(deadline, self.changed.set)
                 try:
@@ -140,7 +151,7 @@ class StreamWriter:
                     alarm.cancel()
         finally:
             with self.condition:
-                self.watching = False
+                self.watchers -= 1
 
     async def close(self) -> None:
         self._stop()
@@ -172,12 +183,17 @@ class StreamWriter:
         try:
             while True:
                 with self.condition:
-                    self.condition.wait_for(lambda: self.stopped or self.batches)
+                    self.condition.wait_for(lambda: self.stopped or (self.batches and not self.paused))
                     if self.stopped:
                         break
                     fd, data = self.batches.popleft()
                 pending = memoryview(data)
-                while pending and not self.stopped:
+                while pending:
+                    if self.terminal_fd is not None:
+                        with self.condition:
+                            self.condition.wait_for(lambda: self.stopped or not self.paused)
+                    if self.stopped:
+                        break
                     try:
                         written = os.write(fd, pending[:WRITE_BYTES])
                     except BlockingIOError:
@@ -191,7 +207,7 @@ class StreamWriter:
                     pending = pending[written:]
                     with self.condition:
                         self.delivered += written
-                        watching = self.watching
+                        watching = bool(self.watchers)
                     if watching:
                         self._post(self.changed.set)
         except BrokenPipeError:

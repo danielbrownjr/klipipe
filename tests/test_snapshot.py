@@ -154,11 +154,12 @@ class SnapshotTests(unittest.TestCase):
         ))
 
     def test_long_numeric_display_is_bounded_without_hiding_the_change(self):
-        raw = json.dumps(capture_modes(BASE_VALUES))
+        raw = json.dumps(capture_modes(BASE_VALUES) | {"captured_at": "2026-12-09T05:04:00.950000Z"})
         start = "0." + "1" * 200
         end = start[:100] + "2" + start[101:]
-        before = self.read_text(raw.replace("0.95", start))
-        after = self.read_text(raw.replace("0.95", end))
+        value = '"value": 0.95'
+        before = self.read_text(raw.replace(value, f'"value": {start}', 1))
+        after = self.read_text(raw.replace(value, f'"value": {end}', 1))
         text, code = compare(before, after)
         self.assertEqual(code, 10)
         self.assertIn("gcode_move.speed_factor:", text)

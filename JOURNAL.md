@@ -794,3 +794,38 @@ The 3.14.4 sdist passed the full suite, 203/203 in 108.496 s. The simultaneous 3
 ## 2026-12-09T00:32:09Z — Close the WP4 qualification checkpoint
 
 The exact serial wheel retry passed 203/203 in 92.109 s, matching the sdist's 203/203 in 108.496 s. The earlier interrupted wheel run remains recorded separately. Drive readback verified the 6,459-byte report and SHA-256 `00a2d35603851211e4123e3da266e86996d4f71425129ffbf91fd95eec7b73f8`. The v0.4.0 artifacts are provisional and unpublished. WP4 requires independent editor review and hosted/native platform gates. Next investigate read-only completion separately, without modifying its product implementation.
+
+
+## 2026-12-09T04:44:24Z — Open foundation remediation
+
+Verified local and GitHub heads for main, PRs #17–21, the stacked bases, and the seven existing hosted runs. Main retains its pre-existing ignore edit and untracked archives. WP1 and WP6 are outside this change. The four current canonical notes were available. Retrieved the consolidated review, WP2–WP5 individual reviews and review journal. The review ZIP SHA-256 is db9c719e3e0747db99a258f1b3c851e68d2855acc2adf998c1c425b10ce3cba9 and all 46 payloads match the manifest. The original WP5 objects exist locally in their reported parent order. WP2 and WP3 paths are being prepared separately, with integration into WP4 in stack order. The parser has an independent model and PTY acceptance path. The writer work will retain its byte and batch bounds and avoid redrawing for individual broadcasts.
+
+
+## 2026-12-09T04:51:32Z — Integrate provenance and safe terminal output
+
+WP2 f2b06fd left production unchanged. Exact installed suites passed 173/173 for wheel on 3.10.22 and sdist on 3.14.4. WP3 75be327d incorporates WP2 and passed 189/189 on both rows. WP4 incorporates those heads and parser 902e274. A shell test initially mistook Bash readline character mode for Klipipe's termios. With only Bash's line editor disabled, native Bash job control on a Linux PTY verified Ctrl-Z, cooked background mode, no writes to the shell prompt, foreground redraw, ordered broadcasts, and one explicit submission with the original draft cursor. The prior pause probe reproduced the editor's short-output loss while canonical survived in the exact original WP4 wheel. WP5's original bundle independently verifies in a disposable repository. A maintainer rerun of both original software-MCU pairs observed the documented catalog and authorization behavior without a script RPC. Formal independent repetition is still pending.
+
+
+## 2026-12-09T04:55:32Z — Preserve negative overflow and harness trials
+
+Exact preliminary ee4bd974 artifacts passed released compatibility, both software-MCU editor profiles, the review's reference-model differential of 180,000 operations, and the nine WP1 flood workloads. Their full installed suites reproduced 11 terminal identity errors caused by an added argument reaching a fixture that bypasses exec; a direct correction demonstrated all eight identity methods pass. The default fixture is now unchanged, with a separate invocation shape for the Bash test. A paired pressure run also disproved intact overflow output on the preliminary candidate: independent stderr cleanup placed ESC paste reset inside a retained console record in two of three repetitions. The corrected cleanup uses reserved bytes in the ordered writer and permits the ordinary drain. The working-tree focused repeat passed 36/36, including strict byte-cap ordering, exact terminal modes and synthetic held-output checks. Preserve preliminary artifacts and logs and qualify new exact builds.
+
+
+## 2026-12-09T04:59:05Z — Synchronize the byte-cap test with actual cleanup
+
+Exact 8d0f7de runtime passed six held-reader trials (58,000 intact records), three byte-cap recovery trials with mode reset after the complete ordered prefix, and the bounded unavailable-reader control. Both isolated exact-wheel editor pairs, both released compatibility installs, the 180,000-operation independent model, and nine observation/follow flood workloads passed. One 3.10 wheel full-suite run instead timed out in the new overflow test. The server send loop can finish while frames are still in the transport, so allowing the reader to resume at that boundary can prevent the required overflow. The 3.14 source-distribution suite completed 221/221. The fixture now waits for actual child termios restoration before resuming its PTY reader. Six focused runs passed across both exact installed runtimes. This checkpoint changes test synchronization only. Retain prior evidence, rebuild and qualify the synchronized test candidate.
+
+
+## 2026-12-09T05:01:53Z — Extend foreground ownership to retained type-ahead
+
+A focused negative model against the exact c66eced installation closed the foreground gate with one already decoded command in memory. It still released that line to the session if an earlier request completed while the job was backgrounded. The terminal read gate is now also checked before consuming buffered text. The regression preserves the exact line and releases it only after foreground returns. All 17 focused editor tests passed, including real Bash and the corrected byte-cap synchronization. The WP5 bundle and repeat specification were uploaded and independently verified by folder, size and digest.
+
+
+## 2026-12-09T05:05:01Z — Fix a latent timestamp collision in a comparison fixture
+
+The exact 0cef282 sdist passed 222 cases and both released compatibility rows passed 122. Its wheel hit a latent snapshot test collision: a global numeric replacement also rewrote the wall-clock timestamp when it contained the same decimal digits. The same installed wheel reproduced the failure with a fixed timestamp, and passed when the fixture replaced only the value token. The tracked regression now uses that exact timestamp and targeted replacement. This correction changes no snapshot or editor runtime bytes. Keep the original failing suite and qualify the final package revision with the deterministic fixture.
+
+
+## 2026-12-09T05:08:34Z — Seal the qualified foundation
+
+Exact final b497b6c5 wheel and sdist installed suites each passed 222/222. Both released v0.2.0 compatibility runs passed 122/122. Final artifact checksums, distribution contents and installed-module identities were checked. All 18 decompressed wheel members match the 0cef282 binary used for the dual isolated editor runs, 180,000 reference-model actions, nine flood cases and held-reader trials. The six six-second PTY cases delivered 58,000 intact records. Three true-cap cases each retained 4,036 intact ordered lines before mode reset and the failure diagnostic. A 12-second unavailable PTY confirmed bounded failure with input attributes restored. Native client, platform and hosted qualification remain separate. All three remediation refs were initially pushed independently and read back. The original stack is unchanged. WP5 and the focused assignment were verified in Drive. Next publish the evidence checkpoint and finish the verified report delivery.

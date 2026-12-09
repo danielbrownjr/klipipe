@@ -90,9 +90,8 @@ class EditorModelTests(unittest.TestCase):
         feed(editor, "draft" + LEFT * 2)
         inert = (
             "\x1b[12;65R", "\x9b1;2R", "\x1b[?29;4c", "\x1b(0",
-            "\x1b[Mx\ny", "\x1b]label\nend\x07", "\x9dlabel\rend\x9c",
-            "\x1bPfoo\r\x07bar\x1b\\", "\x90x\n\x9c", "\x1b_payload\n\x1b\\",
-            "\x1b[" + "1" * 10_000 + "\rR", "\x1b[\nD",
+            "\x1b[Mx\ny", "\x1b]4;2;rgb:0000/ffff/0000\x07", "\x9d10;rgb:ffff/ffff/ffff\x9c",
+            "\x1bP1$r0m\x1b\\", "\x900$r\x9c", "\x1b_payload\x1b\\",
         )
         for notation in inert:
             with self.subTest(notation=notation[:30]):

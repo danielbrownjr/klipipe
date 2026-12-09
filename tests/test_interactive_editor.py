@@ -3,12 +3,17 @@ import json
 import os
 import random
 import re
+import shutil
 import signal
 import termios
 import unittest
 from contextlib import asynccontextmanager, contextmanager, suppress
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 from websockets.exceptions import ConnectionClosed
+
+from klipipe.cli import EditedInput
 
 from .mock_moonraker import moonraker, notify, receive, reject, respond
 from .test_terminal import MOBILE_PROMPT, PROMPT, WAIT, plain, read_available, resize_terminal, terminal
@@ -158,11 +163,31 @@ class EditorPeer:
 
 
 class InteractiveEditorTests(unittest.IsolatedAsyncioTestCase):
+    async def test_background_gate_defers_predecoded_type_ahead(self):
+        loop = asyncio.get_running_loop()
+        client = SimpleNamespace(reader=loop.create_future())
+        output = SimpleNamespace(failure=None, stdout=SimpleNamespace(failed=loop.create_future()))
+        source = EditedInput(Mock())
+        source.input_allowed.clear()
+        source.keys = "ALREADY_TYPED\r"
+        pending = asyncio.create_task(source.line(client, output))
+        try:
+            await asyncio.sleep(0)
+            self.assertFalse(pending.done())
+            self.assertEqual(source.keys, "ALREADY_TYPED\r")
+            source.input_allowed.set()
+            self.assertEqual(await asyncio.wait_for(pending, WAIT), "ALREADY_TYPED")
+            self.assertEqual(source.keys, "")
+        finally:
+            pending.cancel()
+            await asyncio.gather(pending, return_exceptions=True)
+
     @asynccontextmanager
-    async def session(self, peer, *, width=80, env=None, editing=True, force_compact=False):
+    async def session(self, peer, *, width=80, env=None, editing=True, force_compact=False, flags=()):
         state = {"editing": editing}
         async with moonraker(peer.handle) as url:
-            flags = ("--mobile",) if force_compact else ()
+            if force_compact:
+                flags = (*flags, "--mobile")
             async with terminal("--url", url, "--interactive", *flags, width=width, stdout="tty",
                                 env={"NO_COLOR": "1", **(env or {})}, echo=True,
                                 inspect_state=state) as (child, master):
@@ -190,7 +215,7 @@ class InteractiveEditorTests(unittest.IsolatedAsyncioTestCase):
         _, _, display = await transcript.finish(child)
         self.assertEqual(child.returncode, code, display[-400:])
         self.assertEqual(termios.tcgetattr(state["fd"]), state["initial_modes"])
-        self.assertEqual(display.count(b"\x1b[?2004h"), int(state["editing"]))
+        self.assertEqual(b"\x1b[?2004h" in display, state["editing"])
         self.assertEqual(display.count(b"\x1b[?2004l"), int(state["editing"]))
         return display
 
@@ -226,10 +251,10 @@ class InteractiveEditorTests(unittest.IsolatedAsyncioTestCase):
             await peer.live("// async one")
             await peer.live("// peer raw \x1b[6n")
             await peer.live("// async three")
-            await display.wait(b"// async one\n", b"// peer raw \x1b[6n\n", b"// async three\n",
+            await display.wait(b"// async one\n", b"// peer raw \\x1b[6n\n", b"// async three\n",
                                PROMPT + b"GET_POSITIOX", after=start)
-            # A terminal can answer an untrusted, deliberately preserved DSR.
-            # Its response bytes must stay out of the draft and the RPC.
+
+            # A genuine terminal reply still stays out of the draft and the RPC.
             display.send(b"\x1b[20;3R")
             await self.submit(peer, display, DELETE + b"N", "GET_POSITION")
             await self.finish(child, display, original, 0, send=b"\x04")
@@ -273,6 +298,34 @@ class InteractiveEditorTests(unittest.IsolatedAsyncioTestCase):
             await self.submit(peer, display, replies + paste + b"-EXPLICIT", "READ_ONLY-EXPLICIT")
             await self.finish(child, display, original, 0, send=b"\x04")
         self.assertEqual(peer.scripts, ["READ_ONLY-EXPLICIT"])
+
+    async def test_peer_paste_mode_controls_are_visible_text_before_refused_paste(self):
+        peer = EditorPeer()
+        async with self.session(peer) as (child, display, original):
+            start = display.mark()
+            await peer.live("// label\x1b[?2004l\x1b]52;test\x07")
+            await display.wait(b"// label\\x1b[?2004l\\x1b]52;test\\x07", b"\x1b[?2004h", PROMPT, after=start)
+            self.assertNotIn(b"\x1b[?2004l", display.data[start:])
+            start = display.mark()
+            display.send(b"\x1b[200~ALPHA\r\nBETA\x1b[201~")
+            await display.wait(b"paste ignored", PROMPT, after=start)
+            self.assertEqual(peer.scripts, [])
+            await self.submit(peer, display, b"EXPLICIT", "EXPLICIT")
+            await self.finish(child, display, original, 0, send=b"\x04")
+        self.assertEqual(peer.scripts, ["EXPLICIT"])
+
+    async def test_raw_console_opt_in_uses_canonical_input(self):
+        peer = EditorPeer()
+        async with self.session(peer, flags=("--raw-console",), editing=False) as (child, display, original):
+            start = display.mark()
+            await peer.live("// raw\x1b[?2004l")
+            await display.wait(b"// raw\x1b[?2004l", after=start)
+            display.send(b"\x04")
+            _, _, transcript = await display.finish(child)
+            self.assertEqual(child.returncode, 0)
+            self.assertEqual(termios.tcgetattr(original["fd"]), original["initial_modes"])
+            self.assertNotIn(b"\x1b[?2004h", transcript)
+        self.assertEqual(peer.scripts, [])
 
     async def test_long_draft_survives_resize_at_idle_and_scrolls_to_cursor(self):
         peer = EditorPeer()
@@ -319,6 +372,105 @@ class InteractiveEditorTests(unittest.IsolatedAsyncioTestCase):
             await self.submit(peer, display, b"", "HOLD_DRAFT", prompt=MOBILE_PROMPT)
             await self.finish(child, display, original, 0, send=b"\x04")
         self.assertEqual(peer.scripts, ["HOLD_DRAFT"])
+
+    async def test_many_short_broadcasts_coalesce_at_an_unread_terminal(self):
+        peer = EditorPeer()
+        async with self.session(peer) as (child, display, original):
+            display.send(b"KEEP_DRAFT")
+            await display.wait(PROMPT + b"KEEP_DRAFT")
+            start = display.mark()
+            records = [f"// record {index:05d}\n".encode() for index in range(6000)]
+            with display.pause():
+                for record in records:
+                    await peer.live(record.decode().rstrip("\n"))
+            data = await display.wait(records[-1], PROMPT + b"KEEP_DRAFT", after=start)
+            self.assertEqual(re.findall(rb"// record [0-9]{5}\n", data), records)
+            await self.submit(peer, display, b"", "KEEP_DRAFT")
+            await self.finish(child, display, original, 0, send=b"\x04")
+        self.assertEqual(peer.scripts, ["KEEP_DRAFT"])
+
+    async def test_overflow_retained_console_records_precede_mode_reset_and_diagnostic(self):
+        peer = EditorPeer()
+        async with self.session(peer) as (child, display, original):
+            start = display.mark()
+            payload = "x" * 1024
+            with display.pause():
+                with suppress(ConnectionClosed):
+                    for index in range(5000):
+                        await peer.live(f"// cap {index:05d} {payload}")
+                # A completed send can still be buffered by the transport. Wait
+                # for the child to begin terminal cleanup before draining it.
+                async def restored():
+                    while termios.tcgetattr(original["fd"]) != original["initial_modes"]:
+                        await asyncio.sleep(0.01)
+
+                await asyncio.wait_for(restored(), WAIT)
+            await self.finish(child, display, original, 1)
+            data = plain(display.data[start:])
+            # A competing stderr write could insert PASTE_OFF inside a complete record.
+            rows = re.findall(rb"// cap ([0-9]{5}) (.*)\n", data)
+            self.assertGreater(len(rows), 100)
+            self.assertEqual([int(label) for label, _ in rows], list(range(len(rows))))
+            self.assertTrue(all(body == payload.encode() for _, body in rows))
+            self.assertGreater(data.index(b"\x1b[?2004l"), data.rindex(b"// cap "))
+            self.assertIn(b"stdout buffer limit reached; output may be incomplete", data)
+        self.assertEqual(peer.scripts, [])
+
+    @unittest.skipUnless(shutil.which("bash"), "requires Bash job control")
+    async def test_bash_suspend_resume_preserves_draft_cursor_history_and_output(self):
+        peer = EditorPeer()
+        shell_prompt = b"[foundation-shell] "
+        state = {}
+        async with moonraker(peer.handle) as url:
+            env = {"NO_COLOR": "1", "PS1": shell_prompt.decode(), "PROMPT_COMMAND": "", "HOME": "/tmp"}
+            # Isolate Klipipe's termios from Bash's own readline character mode.
+            async with terminal("--noprofile", "--norc", "--noediting", "-i", program="bash", stdout="tty",
+                                env=env, echo=True, inspect_state=state, width=80) as (child, master):
+                with Transcript(master) as display:
+                    await display.wait(shell_prompt)
+                    start = display.mark()
+                    display.send(f"klip --interactive --url {url}\r".encode())
+                    await display.wait(PROMPT, after=start)
+                    await self.submit(peer, display, b"FIRST", "FIRST")
+                    start = display.mark()
+                    display.send(b"DRAFT" + LEFT + LEFT)
+                    await display.wait(PROMPT + b"DRAFT", after=start)
+                    start = display.mark()
+                    display.send(b"\x1a")
+                    await display.wait(b"\x1b[?2004l", b"Stopped", shell_prompt, after=start)
+                    self.assertEqual(termios.tcgetattr(state["fd"])[3], state["initial_modes"][3])
+                    self.assertEqual(peer.scripts, ["FIRST"])
+                    start = display.mark()
+                    display.send(b"bg\r")
+                    await display.wait(shell_prompt, after=start)
+                    await peer.live("// held first")
+                    await peer.live("// held second")
+                    start = display.mark()
+                    display.send(b"printf 'foreground-still-shell\\n'\r")
+                    await display.wait(b"foreground-still-shell\n", shell_prompt, after=start)
+                    self.assertNotIn(b"// held", display.data[start:])
+
+                    start = display.mark()
+                    display.send(b"fg\r")
+                    await display.wait(b"// held first\n", b"// held second\n", PROMPT + b"DRAFT", after=start)
+                    modes = termios.tcgetattr(state["fd"])[3]
+                    self.assertFalse(modes & (termios.ICANON | termios.ECHO))
+                    for key, text in ((UP, b"FIRST"), (DOWN, b"DRAFT")):
+                        start = display.mark()
+                        display.send(key)
+                        await display.wait(PROMPT + text, after=start)
+                    await self.submit(peer, display, b"X", "DRAXFT")
+                    start = display.mark()
+                    display.send(b"\x04")
+                    await display.wait(shell_prompt, after=start)
+                    self.assertEqual(termios.tcgetattr(state["fd"])[3], state["initial_modes"][3])
+                    start = display.mark()
+                    display.send(b"printf 'klip_status=%d\\n' $?\r")
+                    await display.wait(b"klip_status=0\n", shell_prompt, after=start)
+                    display.send(b"exit\r")
+                    await display.finish(child)
+                    self.assertEqual(child.returncode, 0)
+        self.assertEqual(peer.scripts, ["FIRST", "DRAXFT"])
 
     async def test_signals_and_peer_loss_restore_tty_without_implicit_submission(self):
         for termination in ("interrupt", "terminate", "hangup", "quit", "peer"):

@@ -4,13 +4,14 @@ set -euo pipefail
 if [[ "${1:-}" == "--help" ]]; then
     printf '%s\n' 'Usage: tests/integration/run-upstream.sh [--baseline | --afterimage | --observe | --observe-stable] [GIT_REVISION]' \
         '       tests/integration/run-upstream.sh (--observe | --observe-stable) [--wheel FILE --wheel-sha256 SHA256] [--single-cpu] [GIT_REVISION]' \
-        '       tests/integration/run-upstream.sh --interactive-editor [--wheel FILE --wheel-sha256 SHA256] [GIT_REVISION]' \
+        '       tests/integration/run-upstream.sh (--interactive-editor | --interactive-editor-stable) [--wheel FILE --wheel-sha256 SHA256] [GIT_REVISION]' \
         'Runs pinned upstream processes with a private software MCU on Linux x86-64.' \
         '--baseline accepts the missing JSON dispatch field from Sprint 2.' \
         '--afterimage checks leaked and restored macro state with portable snapshots.' \
         '--observe qualifies the installed observation CLI against pinned upstream.' \
         '--observe-stable uses Moonraker v0.11.0 and Klipper v0.14.0.' \
-        '--interactive-editor checks explicit submission, history and independent broadcasts on a PTY.'
+        '--interactive-editor checks explicit submission, history and independent broadcasts on a PTY.' \
+        '--interactive-editor-stable applies the same probe to Moonraker v0.11.0 and Klipper v0.14.0.'
     exit 0
 fi
 probe=upstream_probe.py
@@ -36,7 +37,11 @@ case "${1:-}" in
         probe_args=()
         shift
         ;;
-    --interactive-editor)
+    --interactive-editor|--interactive-editor-stable)
+        if [[ "$1" == --interactive-editor-stable ]]; then
+            klipper=c9559fa04ec6b11fb1a9a1610903546319fcf310
+            moonraker=985c1d0bbeb90bc057d34a232c9dc3b05e0c6c8d
+        fi
         probe=interactive_editor_probe.py
         probe_args=()
         shift

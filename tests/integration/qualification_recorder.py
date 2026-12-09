@@ -30,6 +30,7 @@ EXECUTION = {
     "unspecified": "uncertain",
 }
 ARCHITECTURES = {"x86-64": 64, "arm64": 64, "armv7": 32}
+REQUIRED_CHECKS = {"dependency_integrity", "installed_help", "installed_version", "unit_suite"}
 SHA256 = re.compile(r"[0-9a-f]{64}")
 SHA1 = re.compile(r"[0-9a-f]{40}")
 
@@ -302,6 +303,22 @@ def run_checks(repo, package, artifact, args):
     return checks
 
 
+def is_qualified(runtime, checks):
+    if (
+        runtime["classification"] != "native"
+        or not REQUIRED_CHECKS <= {check["name"] for check in checks}
+        or any(check["status"] != "pass" for check in checks)
+    ):
+        return False
+    tests = next((check.get("tests") for check in checks if check["name"] == "unit_suite"), None)
+    return (
+        isinstance(tests, dict) and type(tests.get("ran")) is int and tests["ran"] > 0
+        and all(tests.get(key) == [] for key in (
+            "failures", "errors", "expected_failures", "unexpected_successes", "skipped",
+        ))
+    )
+
+
 def parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path.cwd(), help="clean checkout at the exact tested revision")
@@ -372,6 +389,7 @@ def main(argv=None):
 
     row = {
         "schema_version": 1, "revision": actual, "release": args.release,
+        "qualified": is_qualified(runtime, checks),
         "started_at": started, "finished_at": utc(), "environment": facts,
         "elapsed_seconds": round(time.monotonic() - start, 6),
         "execution": runtime, "installation_mode": args.mode, "installed_package": package,
