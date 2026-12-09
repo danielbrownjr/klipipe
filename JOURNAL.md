@@ -801,3 +801,8 @@ The exact serial wheel retry passed 203/203 in 92.109 s, matching the sdist's 20
 Neon starts from the frozen WP4 stack tip `153101d140ed3090def4546e5a5633973822d4e1`. Local and SSH readbacks match the four supplied feature heads and released main. Main retains its pre-existing ignore edit and two archives. Neon uses independent experimental worktrees. The core package, release metadata and historical branch heads are out of scope.
 
 Three executable design studies will use an identical synthetic clock, telemetry contract, launch surface and PTY recorder. Three implementations will independently explore layout and interaction on curses, prompt_toolkit, and Textual/Rich. Agent concepts intentionally share the fixture and task context. Establish their visual identities and baseline measurements before expanding the strongest candidate. No prototype will open printer or network connections.
+
+
+## 2026-12-09T00:55:55Z — Supply the shared synthetic stream
+
+All four canonical references resolved. PHASEGLASS explores an original curses instrument deck, FIELDNOTES a prompt_toolkit investigation ledger, and PARALLAX an adaptive Textual thermal display. The shared fixture now supplies bounded sensor histories and independent synthetic response/history/session records, stale and outage transitions, rejected malformed events and an exact-byte local mock sink. Terminal launch rejects redirection and dumb terminals before importing the concept. Next integrate actual terminal captures and inspect each design.
