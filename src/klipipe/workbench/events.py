@@ -1,10 +1,11 @@
 """Bounded workbench events. The owning StateStore serializes access."""
 
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from math import isfinite
 
+from ..observation import ObservationRecord
 from ._model import Generation
 from .normalize import safe_text
 
@@ -31,11 +32,25 @@ _MAX_KIND_LENGTH = max(map(len, _KINDS))
 
 
 @dataclass(frozen=True, slots=True)
+class ObservationInfo:
+    """Bounded metadata and any explicitly disclosed, normalized excerpt."""
+
+    event_type: str
+    source: str
+    server_time: str | None
+    continuity: str | None
+    reason: str | None
+    action: str | None
+    excerpt: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class Event:
     kind: EventKind
     generation: Generation
     received_monotonic: float
     text: str
+    observation: ObservationInfo | None = None
 
 
 def event_kind(kind: object) -> EventKind | None:
@@ -63,6 +78,24 @@ def normalize_event(
         decoded, generation, float(received_monotonic),
         safe_text(text, credential, limit=MAX_EVENT_TEXT),
     )
+
+
+def normalize_observation(
+    record: ObservationRecord, generation: Generation, received_monotonic: float,
+    *, credential: str = "",
+) -> Event | None:
+    """Translate a local reconciler record, normalizing disclosed peer text once."""
+    kind = EventKind.CONSOLE if record.kind == "response_observed" else EventKind.HISTORY
+    event = normalize_event(kind, generation, received_monotonic, record.label)
+    if event is None:
+        return None
+    excerpt = None
+    if type(record.text) is str and len(record.text) <= _MAX_EVENT_INPUT:
+        excerpt = safe_text(record.text, credential, limit=MAX_EVENT_TEXT)
+    return replace(event, observation=ObservationInfo(
+        record.kind, record.source, record.server_time, record.continuity,
+        record.reason, record.action, excerpt,
+    ))
 
 
 class EventRing:

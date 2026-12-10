@@ -6,11 +6,12 @@ from threading import Lock
 from time import monotonic
 from types import MappingProxyType
 
+from ..observation import ObservationRecord
 from ._model import (
     MAX_SAMPLES, Capabilities, ConnectionState, EntityKind, EntitySpec, FieldGroups,
     FieldState, FieldValue, Generation, KlippyState, Update, freeze_fields,
 )
-from .events import Event, EventKind, EventRing, event_kind, normalize_event
+from .events import Event, EventKind, EventRing, event_kind, normalize_event, normalize_observation
 from .normalize import safe_text
 
 
@@ -70,6 +71,8 @@ class Snapshot:
     last_message_monotonic: float | None = None
     software_version: FieldValue | None = None
     baseline_received: bool = False
+    retry_attempt: int = 0
+    retry_at_monotonic: float | None = None
 
     def __post_init__(self):
         object.__setattr__(self, "entities", tuple(self.entities))
@@ -171,7 +174,8 @@ class StateStore:
             generation = Generation(old.connection + 1, old.klippy)
             self._events.append(EventKind.CONNECTION, generation, self._clock(), "Connecting")
             self._publish(connection=ConnectionState.CONNECTING, klippy=KlippyState.UNKNOWN,
-                          last_message_monotonic=None, **self._end_values(generation))
+                          last_message_monotonic=None, retry_at_monotonic=None,
+                          **self._end_values(generation))
             return generation
 
     def set_connection(self, generation: Generation, state: ConnectionState) -> bool:
@@ -191,6 +195,15 @@ class StateStore:
                 self._publish(connection=state, klippy=KlippyState.UNKNOWN, **self._end_values(generation))
             else:
                 self._publish(connection=state)
+            return True
+
+    def set_retry(self, generation: Generation, attempt: int, deadline: float | None) -> bool:
+        with self._lock:
+            if (generation != self._data.generation or type(attempt) is not int
+                    or not 0 <= attempt <= (1 << 31) - 1
+                    or (deadline is not None and not _number_stamp(deadline))):
+                return False
+            self._publish(retry_attempt=attempt, retry_at_monotonic=deadline)
             return True
 
     def set_klippy(self, generation: Generation, state: KlippyState) -> Generation | None:
@@ -296,12 +309,21 @@ class StateStore:
 
     def record_event(self, generation: Generation, kind, text, *, credential="") -> bool:
         event = normalize_event(kind, generation, self._clock(), text, credential=credential)
+        return self._publish_event(generation, event, unknown=event is None and event_kind(kind) is None)
+
+    def record_observation(self, generation: Generation, record: ObservationRecord,
+                           received_monotonic: float, *, credential: str = "") -> bool:
+        event = normalize_observation(record, generation, received_monotonic, credential=credential)
+        return self._publish_event(generation, event)
+
+    def _publish_event(self, generation: Generation, event: Event | None,
+                       *, unknown: bool = False) -> bool:
         with self._lock:
             if generation != self._data.generation or self._data.connection not in _LINK_ACTIVE:
                 return False
             if event is not None:
                 self._events.push(event)
-            elif event_kind(kind) is None:
+            elif unknown:
                 self._events.note_unknown()
             else:
                 return False
