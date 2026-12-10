@@ -50,6 +50,7 @@ class QualificationRecorderTests(unittest.TestCase):
         }):
             env = recorder.check_environment("/disposable")
         self.assertEqual(env["HOME"], "/disposable")
+        self.assertEqual(env["LC_ALL"], "en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8")
         self.assertTrue({"MOONRAKER_API_KEY", "MOONRAKER_ACCESS_TOKEN", "PYTHONPATH",
                          "HOSTNAME", "BASH_ENV"}.isdisjoint(env))
 

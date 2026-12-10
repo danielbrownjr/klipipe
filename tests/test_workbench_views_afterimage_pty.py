@@ -1,6 +1,7 @@
 """Afterimage output from the production curses application on a controlling PTY."""
 
 import asyncio
+import re
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -36,9 +37,18 @@ class AfterimagePtyTests(unittest.IsolatedAsyncioTestCase):
         peer.assert_read_only(self)
 
     def assert_exact_values(self, output):
-        # Match the short number independently of the longer number's prefix.
+        # xterm terminfo permits ncurses to encode repeated digits as CSI b.
+        # Expand only that operation. Keep raw PTY receipts and preserve
+        # exact numeric boundaries, positions and repeat counts.
+        output = re.sub(rb"([0-9])\x1b\[([0-9]{1,3})b",
+                        lambda match: match[1] * (max(1, int(match[2])) + 1), output)
         self.assertRegex(output, rb"(?<![\d.])0\.55(?![\d.])")
         self.assertRegex(output, rb"(?<![\d.])0\.5500000000000002(?![\d.])")
+
+    def test_exact_value_check_rejects_incorrect_terminal_repeat_count(self):
+        self.assert_exact_values(b"0.55 0.550\x1b[12b2")
+        with self.assertRaises(AssertionError):
+            self.assert_exact_values(b"0.55 0.550\x1b[11b2")
 
     async def test_afterimage_preserves_exact_values_at_desktop_and_minimum(self):
         before = _EXAMPLES / "rounding-before.json"

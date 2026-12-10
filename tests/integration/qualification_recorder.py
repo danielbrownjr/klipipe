@@ -62,6 +62,11 @@ def execution(provenance, target, machine, bits):
     }
 
 
+def qualification_locale():
+    # CPython's UTF-8 mode does not set the native curses locale.
+    return "en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8"
+
+
 def environment():
     name = platform.system()
     distro = {}
@@ -77,6 +82,7 @@ def environment():
         "os": {"system": name, "kernel_release": platform.release(), **distro},
         "machine": platform.machine(),
         "userspace_bits": struct.calcsize("P") * 8,
+        "qualification_locale": qualification_locale(),
         "python": {
             "implementation": platform.python_implementation(),
             "version": platform.python_version(),
@@ -203,7 +209,7 @@ def check_environment(home):
         "PATH": os.pathsep.join([sysconfig.get_path("scripts"), os.environ.get("PATH", os.defpath)]),
         "HOME": str(home),
         "XDG_CONFIG_HOME": str(home),
-        "LC_ALL": "C",
+        "LC_ALL": qualification_locale(),
         "TERM": "dumb",
         "PYTHONNOUSERSITE": "1",
         "PYTHONUTF8": "1",
