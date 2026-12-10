@@ -18,6 +18,11 @@ class WorkbenchObservation:
         self._feed: ObservationFeed | None = None
         self._ended = False
 
+    def set_show_text(self, enabled: bool) -> None:
+        self._show_text = enabled
+        if self._feed is not None:
+            self._feed.set_show_text(enabled)
+
     def _at(self, generation: Generation) -> ObservationFeed | None:
         view = self._store.snapshot()
         if (self._ended or view.generation != generation

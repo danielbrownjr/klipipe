@@ -59,6 +59,12 @@ class ObserverWorker:
         finally:
             self._done.set()
 
+    def request_catalog(self, *, refresh: bool = False) -> bool:
+        return self._observer.request_catalog(refresh=refresh)
+
+    def set_observation_text(self, enabled: bool) -> None:
+        self._observer.set_observation_text(enabled)
+
     def stop(self) -> None:
         self._observer.stop()
 

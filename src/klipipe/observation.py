@@ -121,6 +121,9 @@ class ObservationFeed:
         self._started = False
         self._ended = False
 
+    def set_show_text(self, enabled: bool) -> None:
+        self._show_text = enabled
+
     def _emit(self, publish: _Publish, kind: str, stamp: str, source: str, label: str, *,
               text: str | None = None, server_time: int | Decimal | None = None,
               continuity: str | None = None, reason: str | None = None,

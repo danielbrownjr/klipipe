@@ -3,6 +3,7 @@
 import asyncio
 from itertools import count
 
+from ..completion import DISCOVERY_SECONDS
 from ..observation import HISTORY_LIMIT
 from ._model import Capabilities
 from .provider import GenericMoonrakerProvider
@@ -15,6 +16,8 @@ _EMPTY_REQUESTS = frozenset({
     "printer.objects.list",
 })
 _HEATER_FIELDS = ("available_heaters", "available_sensors")
+_CATALOG_FIELDS = {"objects": {"gcode": ["commands"]}}
+_QUERY = "printer.objects.query"
 
 
 def require_read_request(method: str, params: dict) -> None:
@@ -22,9 +25,8 @@ def require_read_request(method: str, params: dict) -> None:
     if type(method) is str and type(params) is dict:
         if method in _EMPTY_REQUESTS and not params:
             return
-        if method == "printer.objects.query" and params == {
-            "objects": {"heaters": list(_HEATER_FIELDS)},
-        }:
+        if method == _QUERY and (params == {"objects": {"heaters": list(_HEATER_FIELDS)}}
+                                 or params == _CATALOG_FIELDS):
             return
         if (method == "server.gcode_store" and params.keys() == {"count"}
                 and type(params["count"]) is int and params["count"] == HISTORY_LIMIT):
@@ -51,6 +53,12 @@ class ReadRPC:
         require_read_request(method, params)
         return await self._send(method, params, on_result)
 
+    async def read_catalog(self, deadline: float):
+        # Preserve the deadline established at the UI action, including any
+        # time already spent waiting for the current serialized read.
+        return await self._send(_QUERY, {"objects": {"gcode": ["commands"]}}, None,
+                                deadline=deadline)
+
     def claim_subscription(self):
         if self._subscription_claimed:
             raise RuntimeError("workbench subscription already has an owner")
@@ -67,8 +75,10 @@ class ReadRPC:
     def _ignore_result(_result, _received):
         pass
 
-    async def _send(self, method, params, on_result):
-        deadline = asyncio.get_running_loop().time() + self._timeout
+    async def _send(self, method, params, on_result, *, deadline=None):
+        limit = DISCOVERY_SECONDS if method == _QUERY and params == _CATALOG_FIELDS else self._timeout
+        expires = asyncio.get_running_loop().time() + limit
+        deadline = expires if deadline is None else min(expires, deadline)
         return await self._client.call(
             next(self._ids), method, params, None, read_deadline=deadline,
             on_read_result=on_result if on_result is not None else self._ignore_result,

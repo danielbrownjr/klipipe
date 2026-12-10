@@ -7,6 +7,7 @@ from time import monotonic
 from types import MappingProxyType
 
 from ..observation import ObservationRecord
+from ._catalog import CatalogView
 from ._model import (
     MAX_SAMPLES, Capabilities, ConnectionState, EntityKind, EntitySpec, FieldGroups,
     FieldState, FieldValue, Generation, KlippyState, Update, freeze_fields,
@@ -73,6 +74,7 @@ class Snapshot:
     baseline_received: bool = False
     retry_attempt: int = 0
     retry_at_monotonic: float | None = None
+    catalog: CatalogView = CatalogView()
 
     def __post_init__(self):
         object.__setattr__(self, "entities", tuple(self.entities))
@@ -160,7 +162,7 @@ class StateStore:
         self._last_update = None
         data = self._data
         return dict(
-            generation=generation, capabilities=None, baseline_received=False,
+            generation=generation, capabilities=None, baseline_received=False, catalog=CatalogView(),
             entities=tuple(replace(e, fields={k: _end_field(v, generation) for k, v in e.fields.items()})
                            for e in data.entities),
             status={name: {k: _end_field(v, generation) for k, v in fields.items()}
@@ -205,6 +207,19 @@ class StateStore:
                 return False
             self._publish(retry_attempt=attempt, retry_at_monotonic=deadline)
             return True
+
+    def set_catalog(self, generation: Generation, catalog: CatalogView) -> bool:
+        with self._lock:
+            data = self._data
+            if generation != data.generation or data.connection not in _LINK_ACTIVE:
+                return False
+            self._publish(catalog=catalog)
+            return True
+
+    def discard_observation_text(self) -> None:
+        with self._lock:
+            if self._events.discard_excerpts():
+                self._publish()
 
     def set_klippy(self, generation: Generation, state: KlippyState) -> Generation | None:
         """Mark a lifecycle boundary before rediscovery and a replacement baseline."""

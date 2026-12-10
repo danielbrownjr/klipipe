@@ -8,11 +8,14 @@ from math import floor, isfinite
 from random import random
 from threading import Lock
 from time import monotonic
+from typing import NamedTuple
 
 from ..client import Moonraker, TLSCertificateRejected
+from ..completion import CATALOG_SECONDS, DISCOVERY_SECONDS, Catalog
 from ..config import auth_headers, endpoint, is_cleartext_remote
 from ..errors import ClientError, RpcError, TransportClosed
 from ..observation import HISTORY_LIMIT, POLL_INTERVAL
+from ._catalog import CatalogStatus, CatalogView
 from ._model import MAX_ENTITIES, ConnectionState, Generation, KlippyState
 from ._observation import WorkbenchObservation
 from ._rpc import ReadRPC
@@ -41,6 +44,11 @@ class TransportOutcome(Enum):
     TLS_FAILED = "tls_failed"
 
 
+class _CatalogRequest(NamedTuple):
+    generation: Generation
+    deadline: float
+
+
 class ObserverTransport:
     """One driver for the dedicated observer socket, with a thread-safe stop."""
 
@@ -67,6 +75,9 @@ class ObserverTransport:
         self._runner: tuple[asyncio.AbstractEventLoop, asyncio.Task] | None = None
         self._selection: frozenset[str] | None = None
         self._active: _Session | None = None
+        self._catalog_scheduled = False
+        self._disclosure_scheduled = False
+        self._discard_excerpts = False
 
     def select_objects(self, objects: frozenset[str] | None) -> None:
         """Called on the worker loop. Coalesce the desired generic projection."""
@@ -78,6 +89,49 @@ class ObserverTransport:
         self._selection = objects
         if self._active is not None:
             self._active.select_objects(objects)
+
+    def request_catalog(self, *, refresh: bool = False) -> bool:
+        """Coalesce one catalog action and measure its deadline before queuing."""
+        with self._guard:
+            if self._stopped or self._runner is None or self._catalog_scheduled:
+                return False
+            loop, _ = self._runner
+            request = _CatalogRequest(self._store.snapshot().generation, loop.time() + DISCOVERY_SECONDS)
+            self._catalog_scheduled = True
+            loop.call_soon_threadsafe(self._queue_catalog, request, refresh)
+            return True
+
+    def _queue_catalog(self, request: _CatalogRequest, refresh: bool) -> None:
+        with self._guard:
+            self._catalog_scheduled = False
+            if self._stopped:
+                return
+        if self._active is not None:
+            self._active.request_catalog(request, refresh)
+
+    def set_observation_text(self, enabled: bool) -> None:
+        """Change future excerpt disclosure for this local presentation session."""
+        with self._guard:
+            if self._stopped or enabled == self._show_text:
+                return
+            self._show_text = enabled
+            if not enabled:
+                self._discard_excerpts = True
+            if self._runner is not None and not self._disclosure_scheduled:
+                self._disclosure_scheduled = True
+                loop, _ = self._runner
+                loop.call_soon_threadsafe(self._apply_observation_text)
+
+    def _apply_observation_text(self) -> None:
+        with self._guard:
+            self._disclosure_scheduled = False
+            enabled = self._show_text
+            discard = self._discard_excerpts
+            self._discard_excerpts = False
+        if discard:
+            self._store.discard_observation_text()
+        if self._active is not None:
+            self._active.set_observation_text(enabled)
 
     def stop(self) -> None:
         """Request shutdown once, including during open, RPC or retry delay."""
@@ -180,6 +234,8 @@ class _Session:
         self._owner: SubscriptionOwner | None = None
         self._changed = asyncio.Event()
         self._finished = False
+        self._catalog_request: _CatalogRequest | None = None
+        self._catalog_timer: asyncio.TimerHandle | None = None
 
     def select_objects(self, objects: frozenset[str] | None) -> None:
         self._selection = objects
@@ -223,6 +279,7 @@ class _Session:
             self.generation = generation
             self._klippy = state
             self._owner.invalidate()
+            self._clear_catalog_request()
             self._changed.set()
             return True
         return False
@@ -252,6 +309,8 @@ class _Session:
                     await self._discover(rpc, generation)
                 elif self._owner.needs_baseline:
                     await self._owner.replace()
+                elif self._catalog_request is not None:
+                    await self._load_catalog(rpc, client.reader, self._catalog_request)
                 elif loop.time() >= history_due:
                     await rpc.read("server.gcode_store", {"count": HISTORY_LIMIT},
                                    on_result=self._history_sink(generation))
@@ -270,6 +329,69 @@ class _Session:
                     self._lifecycle(KlippyState.DISCONNECTED)
                 if loop.time() >= history_due:
                     history_due = loop.time() + POLL_INTERVAL
+
+    def set_observation_text(self, enabled: bool) -> None:
+        self._observation.set_show_text(enabled)
+
+    def request_catalog(self, request: _CatalogRequest, refresh: bool) -> None:
+        if (self._finished or self._klippy is not KlippyState.READY
+                or request.generation != self.generation or self._catalog_request is not None):
+            return
+        view = self._store.snapshot().catalog
+        loop = asyncio.get_running_loop()
+        if not refresh and view.expires_at is not None and loop.time() < view.expires_at:
+            return
+        self._clear_catalog_request()
+        self._catalog_request = request
+        self._store.set_catalog(request.generation, CatalogView(CatalogStatus.LOADING))
+        self._catalog_timer = loop.call_at(request.deadline, self._catalog_timed_out, request)
+        self._changed.set()
+
+    def _clear_catalog_request(self) -> None:
+        self._catalog_request = None
+        if self._catalog_timer is not None:
+            self._catalog_timer.cancel()
+            self._catalog_timer = None
+
+    def _catalog_timed_out(self, request: _CatalogRequest) -> None:
+        if self._catalog_request is request:
+            self._clear_catalog_request()
+            self._store.set_catalog(request.generation, CatalogView(CatalogStatus.TIMED_OUT))
+
+    def _catalog_expired(self, generation: Generation) -> None:
+        self._catalog_timer = None
+        self._store.set_catalog(generation, CatalogView(CatalogStatus.EXPIRED))
+
+    async def _load_catalog(self, rpc: ReadRPC, reader: asyncio.Task, request: _CatalogRequest) -> None:
+        loop = asyncio.get_running_loop()
+        if loop.time() >= request.deadline:
+            self._catalog_timed_out(request)
+            return
+        result = None
+        try:
+            result = await rpc.read_catalog(request.deadline)
+        except RpcError as exc:
+            if exc.unauthorized:
+                raise
+            # Catalog support is optional. Keep the telemetry subscription.
+        except ClientError as exc:
+            if isinstance(exc, TransportClosed) or reader.done() or loop.time() < request.deadline:
+                raise
+        if self._catalog_request is not request:
+            return
+        catalog = Catalog.from_result(result, self._credential)
+        now = loop.time()
+        if now >= request.deadline:
+            self._catalog_timed_out(request)
+            return
+        self._clear_catalog_request()
+        if catalog is None:
+            self._store.set_catalog(request.generation, CatalogView(CatalogStatus.UNAVAILABLE))
+            return
+        expires = now + CATALOG_SECONDS
+        view = CatalogView(CatalogStatus.READY, catalog.names, catalog.limited, expires)
+        self._store.set_catalog(request.generation, view)
+        self._catalog_timer = loop.call_at(expires, self._catalog_expired, request.generation)
 
     async def _discover(self, rpc: ReadRPC, generation: Generation) -> None:
         self._discovered = generation
@@ -310,6 +432,7 @@ class _Session:
 
     def finish(self, state: ConnectionState, stamp: float, failure: Exception | None) -> None:
         self._finished = True
+        self._clear_catalog_request()
         if self.authorized_at is not None and failure is not None:
             self._observation.terminate(self.generation, stamp,
                                         transport_lost=isinstance(failure, TransportClosed))

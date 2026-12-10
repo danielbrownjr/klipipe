@@ -129,6 +129,20 @@ class EventRing:
         """Publish an event already validated by normalize_event."""
         self._events.append(event)
 
+    def discard_excerpts(self) -> bool:
+        """Keep observation metadata while forgetting previously disclosed text."""
+        changed = False
+        events = deque(maxlen=MAX_EVENTS)
+        for event in self._events:
+            info = event.observation
+            if info is not None and info.excerpt is not None:
+                event = replace(event, observation=replace(info, excerpt=None))
+                changed = True
+            events.append(event)
+        if changed:
+            self._events = events
+        return changed
+
     def snapshot(self) -> tuple[Event, ...]:
         """Read the retained events in admission order."""
         return tuple(self._events)

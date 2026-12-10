@@ -96,9 +96,9 @@ class Terminal:
             return False
 
     @contextmanager
-    def _nonblocking_reset_output(self):
-        # endwin holds the GIL. Give only its visual reset a private
-        # nonblocking file description so the shell's FD flags never change.
+    def _nonblocking_output(self):
+        # Curses configuration/reset calls can emit controls with the GIL
+        # held. Use a private file description without changing shell flags.
         fd = os.open(os.ttyname(1), os.O_WRONLY | os.O_NOCTTY | os.O_NONBLOCK)
         try:
             if os.fstat(fd).st_rdev != os.fstat(1).st_rdev:
@@ -128,7 +128,7 @@ class Terminal:
                 # can still force exit if the reader never returns.
                 select.select((), (1,), ())
                 if self.foreground():
-                    with self._nonblocking_reset_output():
+                    with self._nonblocking_output():
                         self.curses.endwin()
         except (*_TTY_ERRORS, self.curses.error, TerminalError):
             # Presentation is best effort. Check termios independently.
