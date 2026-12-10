@@ -47,6 +47,7 @@ class Moonraker:
             happy_eyeballs_delay=0.25, logger=logger,
         )
         self.on_console = on_console
+        self.on_notification: Callable[[str], None] | None = None
         self.exact_reply_floats = exact_reply_floats
         self.pending: tuple[int, asyncio.Future, Callable[[object], None] | None] | None = None
         self.show_console = True
@@ -93,6 +94,9 @@ class Moonraker:
                             on_result(response_result(message))
                         reply.set_result(message)
                         continue
+                if (self.on_notification is not None and "id" not in message
+                        and "method" in message):
+                    self.on_notification(message["method"])
                 if self.show_console and self.on_console is not None:
                     line = console_text(message)
                     if line is not None:
@@ -102,27 +106,38 @@ class Moonraker:
 
     async def call(self, request_id: int, method: str, params: dict, timeout: float | None,
                    *, stop_console_at_reply: bool = False,
-                   on_result: Callable[[object], None] | None = None):
+                   on_result: Callable[[object], None] | None = None,
+                   read_deadline: float | None = None):
         if self.reader.done():
             self.reader.result()
         if self.pending is not None:
             raise RuntimeError("only one Moonraker RPC may be outstanding")
+        loop = asyncio.get_running_loop()
+        if read_deadline is not None and loop.time() >= read_deadline:
+            raise ClientError("Moonraker RPC timed out")
         request = encode_request(request_id, method, params)
-        reply = asyncio.get_running_loop().create_future()
+        reply = loop.create_future()
         self.pending = (request_id, reply, on_result)
         self.stop_console_at_reply = stop_console_at_reply
-        exchange = asyncio.create_task(self._exchange(request, reply))
+        exchange = asyncio.create_task(self._exchange(request, reply, read_deadline))
         try:
+            if read_deadline is not None:
+                timeout = max(0.0, read_deadline - loop.time())
             done, _ = await asyncio.wait((exchange,), timeout=timeout)
+            if read_deadline is not None and loop.time() >= read_deadline:
+                raise ClientError("Moonraker RPC timed out")
             if reply.done():
                 return response_result(reply.result())
             if not done:
                 raise ClientError("Moonraker RPC timed out")
             return response_result(exchange.result())
         except ConnectionClosed as exc:
-            raise closed_error(exc, may_have_sent=True) from None
+            raise closed_error(exc, may_have_sent=read_deadline is None) from None
         except ClientError as exc:
-            exc.may_have_sent = True
+            # A read failure must not mark a shared reader error as evidence
+            # that a later explicit script was dispatched.
+            if read_deadline is None:
+                exc.may_have_sent = True
             raise
         finally:
             self.pending = None
@@ -134,7 +149,9 @@ class Moonraker:
                 exchange.cancel()
                 await asyncio.gather(exchange, return_exceptions=True)
 
-    async def _exchange(self, request: str, reply: asyncio.Future) -> dict:
+    async def _exchange(self, request: str, reply: asyncio.Future, read_deadline: float | None) -> dict:
+        if read_deadline is not None and asyncio.get_running_loop().time() >= read_deadline:
+            raise ClientError("Moonraker RPC timed out")
         await self.socket.send(request)
         await asyncio.wait((reply, self.reader), return_when=asyncio.FIRST_COMPLETED)
         if reply.done():

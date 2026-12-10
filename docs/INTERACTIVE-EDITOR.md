@@ -67,3 +67,39 @@ end the session with exit 1 and a diagnostic where stderr is writable.
 Each explicit submission produces at most one client request. A lost
 reply or an interrupted session can leave execution undetermined.
 Klipipe never automatically retries or replays a script.
+
+## Command completion
+
+Type an ASCII prefix, such as `SET_HE`, and press Tab at the end of
+the first command token. Matching is case-insensitive. Arguments and
+comments to the right stay intact. Completion skips line numbers,
+checksummed lines and a cursor within an unfinished token. Tab inserts
+nothing. It writes up to eight sorted names above the prompt and restores
+the current draft and cursor. If the list includes `Ctrl-F inserts`,
+press Ctrl-F to insert the unique suffix. Enter sends exactly the text
+now in the draft. If the draft has changed or the full suffix would
+exceed 16 KiB, Ctrl-F leaves it intact.
+
+Ctrl-R refreshes the catalog for an eligible prefix. During an existing
+discovery read, further discovery keys leave that read in place. Press Tab
+again if an intervening edit made its suggestions stale. Paste and
+terminal escape sequences never initiate completion. The same shared tty
+requirements apply as for the editor. JSON, redirected I/O, raw console
+mode and canonical fallback have no completion action.
+
+The first read uses the existing authorized connection and a one-shot
+`printer.objects.query` for `gcode.commands`. Catalogs expire after
+30 seconds or on a Klippy lifecycle notification or connection loss.
+Klipipe holds at most 512 validated names in memory and saves none to
+disk. A limited catalog can display its known names but cannot offer a
+suffix. Unsupported spellings and names matching the configured
+credential are omitted. Klipipe may decline suggestions while output is
+congested.
+
+Typing stays responsive during discovery. Enter discards the proposal
+and can wait for the current read's remaining one-second deadline
+before sending the explicit script. A lost connection can prevent the
+send. Late replies are ignored and scripts are never replayed. Catalog
+membership carries no claim about printer readiness, command origin or
+execution. Completion and the CLI transport are not independent safety
+or emergency-stop systems.

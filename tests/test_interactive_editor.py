@@ -234,7 +234,7 @@ class InteractiveEditorTests(unittest.IsolatedAsyncioTestCase):
         loop = asyncio.get_running_loop()
         client = SimpleNamespace(reader=loop.create_future())
         output = SimpleNamespace(failure=None, stdout=SimpleNamespace(failed=loop.create_future()))
-        source = EditedInput(Mock())
+        source = EditedInput(Mock(), client, iter(()), "")
         source.input_allowed.clear()
         source.keys = "ALREADY_TYPED\r"
         pending = asyncio.create_task(source.line(client, output))
@@ -248,6 +248,7 @@ class InteractiveEditorTests(unittest.IsolatedAsyncioTestCase):
         finally:
             pending.cancel()
             await asyncio.gather(pending, return_exceptions=True)
+            await source.completion.close()
 
     @asynccontextmanager
     async def session(self, peer, *, width=80, env=None, editing=True, force_compact=False, flags=(),

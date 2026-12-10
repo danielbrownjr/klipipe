@@ -1,11 +1,22 @@
 """Bounded, terminal-independent state for a single interactive command line."""
 
+import re
 from collections import deque
+from dataclasses import dataclass
 
 
 MAX_LINE_BYTES = 16 * 1024
 MAX_HISTORY_BYTES = 64 * 1024
 MAX_HISTORY_ENTRIES = 100
+MAX_COMMAND_NAME_BYTES = 64
+_EXTENDED_COMMAND = r"[A-Z_](?:[A-Z_][A-Z_0-9]*)?"
+_TRADITIONAL_COMMAND = r"[A-Z][0-9]+"
+_COMMAND_FLAGS = re.ASCII | re.IGNORECASE
+COMMAND_NAME = re.compile(rf"(?:{_EXTENDED_COMMAND}|{_TRADITIONAL_COMMAND}(?:\.[0-9]+)?)",
+                          _COMMAND_FLAGS)
+_COMMAND_PREFIX = re.compile(rf"(?:{_EXTENDED_COMMAND}|{_TRADITIONAL_COMMAND}(?:\.[0-9]*)?)",
+                             _COMMAND_FLAGS)
+_LINE_NUMBER = re.compile(r"N[0-9]+", _COMMAND_FLAGS)
 _MAX_SEQUENCE = 16
 _CONTROL_LIMIT = 512
 _TOO_LONG = "line is full (16 KiB UTF-8 limit); delete text or clear it before sending"
@@ -27,6 +38,15 @@ _CSI_KEYS = {**_CURSOR_KEYS, "1~": "home", "7~": "home", "4~": "end",
              "8~": "end", "3~": "delete"}
 _EDIT_KEYS = {"\x01": "home", "\x05": "end", "\x04": "delete",
               "\x15": "clear", "\x08": "backspace", "\x7f": "backspace"}
+_COMPLETION_KEYS = {"\t": "complete", "\x12": "refresh_completion", "\x06": "accept_completion"}
+
+
+@dataclass(frozen=True)
+class CompletionTarget:
+    revision: int
+    start: int
+    end: int
+    prefix: str
 
 
 class LineEditor:
@@ -35,6 +55,7 @@ class LineEditor:
     def __init__(self):
         self.text = ""
         self.cursor = 0
+        self._revision = 0
         self._size = 0
         self._oversize = False
         self._history: deque[str] = deque()
@@ -66,6 +87,9 @@ class LineEditor:
                 return self._submit()
         elif char == "\x04" and not self.text:
             return "eof", None
+        elif char in _COMPLETION_KEYS:
+            if self.completion_target() is not None:
+                return _COMPLETION_KEYS[char], None
         elif char in _EDIT_KEYS:
             self._discard_line_endings = False
             self._edit(_EDIT_KEYS[char])
@@ -75,15 +99,45 @@ class LineEditor:
             if self._size + size > MAX_LINE_BYTES:
                 if not self._oversize:
                     self._oversize = True
+                    self._revision += 1
                     return "warning", _TOO_LONG
             else:
                 self._insert(char, size)
         return None
 
     def _insert(self, text: str, size: int) -> None:
+        if not text:
+            return
         self.text = self.text[:self.cursor] + text + self.text[self.cursor:]
         self.cursor += len(text)
         self._size += size
+        self._revision += 1
+
+    def completion_target(self) -> CompletionTarget | None:
+        """Return the eligible first-token boundary in the current draft."""
+        if self._paste is not None or self._mode is not None or self._oversize:
+            return None
+        if self.cursor < len(self.text) and self.text[self.cursor] not in " \t":
+            return None
+        prefix = self.text[:self.cursor].lstrip(" \t")
+        if (len(prefix) > MAX_COMMAND_NAME_BYTES or not _COMMAND_PREFIX.fullmatch(prefix)
+                or _LINE_NUMBER.fullmatch(prefix) or "*" in self.text):
+            return None
+        return CompletionTarget(self._revision, self.cursor - len(prefix), self.cursor, prefix)
+
+    def apply_completion(self, target: CompletionTarget, suffix: str) -> bool:
+        """Insert an offered suffix atomically if this exact draft still fits."""
+        if target != self.completion_target() or not suffix:
+            return False
+        name = target.prefix + suffix
+        if len(name) > MAX_COMMAND_NAME_BYTES or not COMMAND_NAME.fullmatch(name):
+            return False
+        size = len(suffix.encode())
+        if self._size + size > MAX_LINE_BYTES:
+            return False
+        self._discard_line_endings = False
+        self._insert(suffix, size)
+        return True
 
     def _submit(self) -> tuple[str, str]:
         if self._oversize:
@@ -101,6 +155,7 @@ class LineEditor:
         return "submit", submitted
 
     def _edit(self, action: str) -> None:
+        before = self.text, self.cursor, self._oversize, self._history_index
         if action == "home":
             self.cursor = 0
         elif action == "end":
@@ -120,6 +175,8 @@ class LineEditor:
             self._navigate(-1)
         elif action == "newer":
             self._navigate(1)
+        if before != (self.text, self.cursor, self._oversize, self._history_index):
+            self._revision += 1
 
     def _delete(self) -> None:
         self._size -= len(self.text[self.cursor].encode())
