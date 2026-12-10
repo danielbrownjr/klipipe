@@ -68,6 +68,7 @@ class Completion:
         self.catalog: Catalog | None = None
         self.expires = 0.0
         self.offer: Offer | None = None
+        self.last_batch: tuple[int, CompletionTarget, tuple[str, ...]] | None = None
         self.pending: asyncio.Task | None = None
         self.client.on_notification = self.notification
         self.client.reader.add_done_callback(self.connection_ended)
@@ -75,6 +76,7 @@ class Completion:
     def invalidate(self):
         self.generation += 1
         self.catalog = self.offer = None
+        self.last_batch = None
 
     def notification(self, method):
         if method in _LIFECYCLE:
@@ -141,12 +143,19 @@ class Completion:
                 suffix = suffix.lower()
         lines = matches[:MAX_SHOWN]
         if catalog.limited:
-            lines.insert(0, "Completion limited")
-        if not lines:
-            lines.append("No matches")
+            lines.insert(0, "Catalog limited")
+        if not matches:
+            lines.append("No known matches" if catalog.limited else "No matches")
+        if len(matches) > MAX_SHOWN:
+            lines.append(f"+{len(matches) - MAX_SHOWN} more")
         if suffix:
             lines.append("Ctrl-F inserts")
-        if self.screen.completion_batch(lines) and suffix:
+        batch = self.generation, target, tuple(lines)
+        if batch != self.last_batch:
+            if not self.screen.completion_batch(lines):
+                return
+            self.last_batch = batch
+        if suffix:
             self.offer = Offer(self.generation, target, suffix)
 
     def accept(self):

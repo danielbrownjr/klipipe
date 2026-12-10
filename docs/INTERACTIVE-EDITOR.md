@@ -75,10 +75,11 @@ the first command token. Matching is case-insensitive. Arguments and
 comments to the right stay intact. Completion skips line numbers,
 checksummed lines and a cursor within an unfinished token. Tab inserts
 nothing. It writes up to eight sorted names above the prompt and restores
-the current draft and cursor. If the list includes `Ctrl-F inserts`,
-press Ctrl-F to insert the unique suffix. Enter sends exactly the text
-now in the draft. If the draft has changed or the full suffix would
-exceed 16 KiB, Ctrl-F leaves it intact.
+the current draft and cursor. Repeated Tab on the same draft and catalog
+does not repeat a batch already queued for scrollback. If the list
+includes `Ctrl-F inserts`, press Ctrl-F to insert the unique suffix.
+Enter sends exactly the text now in the draft. Ctrl-F leaves the draft
+intact if it has changed or the full suffix would exceed 16 KiB.
 
 Ctrl-R refreshes the catalog for an eligible prefix. During an existing
 discovery read, further discovery keys leave that read in place. Press Tab
@@ -91,10 +92,18 @@ The first read uses the existing authorized connection and a one-shot
 `printer.objects.query` for `gcode.commands`. Catalogs expire after
 30 seconds or on a Klippy lifecycle notification or connection loss.
 Klipipe holds at most 512 validated names in memory and saves none to
-disk. A limited catalog can display its known names but cannot offer a
-suffix. Unsupported spellings and names matching the configured
-credential are omitted. Klipipe may decline suggestions while output is
-congested.
+disk. `+N more` counts known matching names beyond the eight shown.
+`Catalog limited` marks incomplete discovery and disables suffix offers.
+`No known matches` means a limited catalog has no matching validated
+names. `No matches` means a complete catalog has none. Unsupported
+spellings and names matching the configured credential are omitted.
+If output is congested, a later Tab can retry a batch that was declined.
+
+`Completion unavailable` and `Completion timed out` leave the draft
+editable on a usable connection. An obsolete reply draws no status.
+Fatal protocol errors, such as invalid JSON or a frame over the existing
+1 MiB limit, end the session and can discard an unsent draft. A failed
+completion read never submits or replays that draft.
 
 Typing stays responsive during discovery. Enter discards the proposal
 and can wait for the current read's remaining one-second deadline

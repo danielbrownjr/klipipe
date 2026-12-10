@@ -116,6 +116,47 @@ class CompletionStateTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((self.editor.text, self.editor.cursor), ("STOW", 4))
         self.assertEqual([args.args[1] for args in peer.call.await_args_list], [QUERY] * 3)
 
+    async def test_repeated_requests_keep_one_admitted_batch_and_unique_offer(self):
+        client = self.fake_client([result({"STATUS": {}})])
+        completion = self.start(client)
+        completion.request()
+        await completion.wait_for_discovery()
+        for _ in range(50):
+            completion.request()
+        self.screen.completion_batch.assert_called_once_with(["STATUS", "Ctrl-F inserts"])
+        completion.accept()
+        self.assertEqual((self.editor.text, self.editor.cursor), ("STATUS", 6))
+        client.call.assert_awaited_once_with(10, QUERY, PROJECTION, None, read_deadline=51.0)
+
+    async def test_identical_batch_can_be_readmitted_after_draft_or_generation_change(self):
+        expected = result({"STATUS": {}})
+        client = self.fake_client([expected] * 4)
+        completion = self.start(client)
+        completion.request()
+        await completion.wait_for_discovery()
+        self.screen.completion_batch.assert_called_once_with(["STATUS", "Ctrl-F inserts"])
+
+        self.editor.key("X")
+        self.editor.key("\x7f")
+        completion.request()
+        self.assertEqual(self.screen.completion_batch.call_count, 2)
+        self.assertEqual(client.call.await_count, 1)
+
+        completion.request(refresh=True)
+        await completion.wait_for_discovery()
+        self.assertEqual(self.screen.completion_batch.call_count, 3)
+        completion.notification("notify_klippy_ready")
+        completion.request()
+        await completion.wait_for_discovery()
+        self.assertEqual(self.screen.completion_batch.call_count, 4)
+        self.now += 30.0
+        completion.request()
+        await completion.wait_for_discovery()
+        self.assertEqual(self.screen.completion_batch.call_count, 5)
+        self.assertTrue(all(call.args == (["STATUS", "Ctrl-F inserts"],)
+                            for call in self.screen.completion_batch.call_args_list))
+        self.assertEqual([args.args[1] for args in client.call.await_args_list], [QUERY] * 4)
+
     async def test_truncated_or_omitted_matches_cannot_create_unique_offer(self):
         for commands in (
             {"STATUS": {}, **{f"AA_{index:03}": {} for index in range(MAX_ROWS)}},
@@ -129,7 +170,7 @@ class CompletionStateTests(unittest.IsolatedAsyncioTestCase):
                 await completion.wait_for_discovery()
                 self.assertTrue(completion.catalog.limited)
                 self.assertLessEqual(len(completion.catalog.names), MAX_ROWS)
-                self.screen.completion_batch.assert_called_with(["Completion limited", "STATUS"])
+                self.screen.completion_batch.assert_called_with(["Catalog limited", "STATUS"])
                 self.assertIsNone(completion.offer)
                 completion.accept()
                 self.assertEqual((self.editor.text, self.editor.cursor), ("ST", 2))
@@ -143,8 +184,47 @@ class CompletionStateTests(unittest.IsolatedAsyncioTestCase):
         await completion.wait_for_discovery()
         self.assertEqual(len(completion.catalog.names), MAX_ROWS)
         self.assertFalse(completion.catalog.limited)
-        self.screen.completion_batch.assert_called_once_with([f"ST_{index:03}" for index in range(8)])
+        self.screen.completion_batch.assert_called_once_with(
+            [f"ST_{index:03}" for index in range(8)] + ["+504 more"],
+        )
         self.assertIsNone(completion.offer)
+
+    async def test_partial_catalog_counts_only_known_validated_matches(self):
+        matches = [f"ST_{index:03}" for index in range(12)]
+        commands = dict.fromkeys([
+            *reversed(matches), "STEEL", "START", "ST_FIXTURE_PRIVATE_KEY", "ST\x1b[2J",
+            *[f"AA_{index:03}" for index in range(MAX_ROWS - len(matches) - 4)],
+            "ST_TRUNCATED",
+        ])
+        client = self.fake_client([result(commands)])
+        completion = self.start(client)
+        completion.request()
+        await completion.wait_for_discovery()
+        self.assertTrue(completion.catalog.limited)
+        self.screen.completion_batch.assert_called_once_with(
+            ["Catalog limited", "START", "STEEL", *matches[:6], "+6 more"],
+        )
+        self.assertIsNone(completion.offer)
+        client.call.assert_awaited_once()
+
+    async def test_no_matches_distinguishes_complete_and_partial_catalogs(self):
+        for partial, lines in (
+            (False, ["No matches"]),
+            (True, ["Catalog limited", "No known matches"]),
+        ):
+            with self.subTest(partial=partial):
+                commands = {"G28": {}}
+                if partial:
+                    commands["ST_FIXTURE_PRIVATE_KEY"] = {}
+                client = self.fake_client([result(commands)])
+                completion = self.start(client)
+                self.screen.reset_mock()
+                completion.request()
+                await completion.wait_for_discovery()
+                completion.request()
+                self.screen.completion_batch.assert_called_once_with(lines)
+                self.assertIsNone(completion.offer)
+                client.call.assert_awaited_once()
 
     async def test_refused_terminal_batch_leaves_no_invisible_offer(self):
         self.screen.completion_batch.return_value = False
@@ -155,6 +235,12 @@ class CompletionStateTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(completion.offer)
         completion.accept()
         self.assertEqual((self.editor.text, self.editor.cursor), ("ST", 2))
+        self.screen.completion_batch.return_value = True
+        completion.request()
+        completion.request()
+        self.assertEqual(self.screen.completion_batch.call_count, 2)
+        completion.accept()
+        self.assertEqual((self.editor.text, self.editor.cursor), ("STATUS", 6))
         client.call.assert_awaited_once()
 
     async def test_older_draft_can_cache_without_paint_or_mutation(self):

@@ -139,6 +139,35 @@ class CompletionTerminalTests(unittest.IsolatedAsyncioTestCase):
                     await self.finish(child, tty, state, peer, f"width-{width}", widths=(width, resized))
                 self.assertEqual(peer.methods, [PROBE, QUERY, SCRIPT])
 
+    async def test_repeated_tabs_commit_one_bounded_list_at_12_columns(self):
+        peer = CompletionPeer()
+        names = [f"FO{index:02d}" for index in range(12)]
+        shown = [name.encode() + b"\n" for name in names[:8]]
+        async with self.session(peer, width=12) as (child, tty, state):
+            start = tty.mark()
+            tty.send(b"FO\t")
+            query, _ = await self.expect_request(peer, QUERY, PROJECTION)
+            await peer.catalog(query, reversed(names))
+            await tty.wait(*shown, b"+4 more\n", MOBILE_PROMPT + b"FO", after=start)
+
+            # The redraw proves all 50 additional Tabs were consumed before Enter.
+            redraw = tty.mark()
+            tty.send(b"\t" * 50 + LEFT + b"X")
+            await tty.wait(MOBILE_PROMPT + b"FXO", after=redraw)
+            self.assertEqual(peer.methods, [PROBE, QUERY])
+
+            tty.send(b"\r")
+            await self.expect_request(peer, SCRIPT, {"script": "FXO"})
+            await tty.wait(b"// synthetic script acknowledged", MOBILE_PROMPT, after=redraw)
+            tty.send(b"\x04")
+            await self.finish(child, tty, state, peer, "repeated-tabs-12", widths=(12,))
+            committed = bytes(tty.data[start:])
+        self.assertEqual(re.findall(rb"FO[0-9]{2}\n", committed), shown)
+        self.assertEqual(committed.count(b"+4 more\n"), 1)
+        self.assertNotIn(b"Catalog limited", committed)
+        self.assertNotIn(b"Ctrl-F inserts", committed)
+        self.assertEqual(peer.methods, [PROBE, QUERY, SCRIPT])
+
     async def test_paste_escape_refresh_and_suffix_actions_never_submit(self):
         peer = CompletionPeer()
         async with self.session(peer) as (child, tty, state):
@@ -202,14 +231,17 @@ class CompletionTerminalTests(unittest.IsolatedAsyncioTestCase):
             self.assertLess(len(captured), len(burst) + 16 * 1024)
             self.assertLessEqual(captured.count(b"FO_CANDIDATE\n"), 1)
             self.assertEqual(peer.methods, [PROBE, QUERY])
-            start = tty.mark()
+            # Retry the same target. It must show exactly one batch whether or
+            # not an earlier Tab was admitted as the writer drained.
+            retry = tty.mark()
             tty.send(b"\t")
             await tty.wait(b"FO_CANDIDATE\n", b"FO_SECOND\n", MOBILE_PROMPT + b"FO", after=start)
             tty.send(LEFT + b"X\r")
             await self.expect_request(peer, SCRIPT, {"script": "FXO"})
-            await tty.wait(b"// synthetic script acknowledged", MOBILE_PROMPT, after=start)
+            await tty.wait(b"// synthetic script acknowledged", MOBILE_PROMPT, after=retry)
             tty.send(b"\x04")
             await self.finish(child, tty, state, peer, "congestion", widths=(24,))
+            self.assertEqual(bytes(tty.data[start:]).count(b"FO_CANDIDATE\n"), 1)
         self.assertEqual(peer.methods, [PROBE, QUERY, SCRIPT])
 
     async def test_enter_during_missing_reply_uses_original_deadline_and_submits_once(self):
