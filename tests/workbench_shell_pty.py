@@ -23,7 +23,7 @@ from .mock_moonraker import respond
 ENTER_SCREEN = b"\x1b[?1049h"
 EXIT_SCREEN = b"\x1b[?1049l"
 SUPERVISOR = Path(__file__).with_name("pty_session_owner.py")
-SOURCE = Path(__file__).resolve().parents[1] / "src"
+REPOSITORY = Path(__file__).resolve().parents[1]
 WAIT = 5.0
 
 PROGRAM = """
@@ -263,8 +263,8 @@ class ShellPty:
         elapsed = lambda measured: (None if measured is None or self.stimulus_at is None
                                     else round(measured - self.stimulus_at, 6))
         head, tree = subprocess.check_output(["git", "rev-parse", "HEAD", "HEAD^{tree}"],
-                                             cwd=SOURCE.parent, text=True).splitlines()
-        dirty = bool(subprocess.check_output(["git", "status", "--porcelain=v1"], cwd=SOURCE.parent))
+                                             cwd=REPOSITORY, text=True).splitlines()
+        dirty = bool(subprocess.check_output(["git", "status", "--porcelain=v1"], cwd=REPOSITORY))
         data = {
             "candidate": head, "tree": tree, "checkout_dirty": dirty,
             "python": platform.python_version(), "python_implementation": platform.python_implementation(),
@@ -298,7 +298,9 @@ async def terminal(url, *, width=80, height=24, mode="normal", term="xterm-256co
         env.pop(name, None)
     if term is not None:
         env["TERM"] = term
-    env.update(PYTHONPATH=str(SOURCE), PYTHONUNBUFFERED="1")
+    # Honor the caller's import environment. Installed qualification starts
+    # with PYTHONPATH unset and must exercise the installed runtime in children.
+    env["PYTHONUNBUFFERED"] = "1"
     master, slave = pty.openpty()
     reader_fd, writer_fd = os.pipe()
     read_pipe = os.fdopen(reader_fd, "rb", buffering=0)

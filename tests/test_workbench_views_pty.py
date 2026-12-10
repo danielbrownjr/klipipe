@@ -3,7 +3,6 @@
 import asyncio
 import os
 from pathlib import Path
-import platform
 import random
 import signal
 import string
@@ -15,7 +14,7 @@ import unicodedata
 import unittest
 
 from .mock_moonraker import moonraker
-from .test_workbench_shell_pressure import blocking_write, event, receipts, until
+from .test_workbench_shell_pressure import LINUX_WRITE_PROBE, blocking_write, event, receipts, until
 from .workbench_shell_pty import EXIT_SCREEN, terminal
 from .workbench_views_peer import CONTROLS, SECRET, ViewsPeer
 
@@ -90,8 +89,7 @@ class WorkbenchViewsPtyTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 keep_trace(trace, name)
 
-    @unittest.skipUnless(platform.machine() == "x86_64",
-                         "requires Linux x86-64 syscall accounting")
+    @unittest.skipUnless(LINUX_WRITE_PROBE, "requires Linux x86-64 or ARM64 syscall accounting")
     async def test_production_curses_refresh_stall_restores_with_independent_observer(self):
         name = "production-renderer-permanent-pressure"
         peer = ViewsPeer(count=33, extra=True)
@@ -101,7 +99,7 @@ class WorkbenchViewsPtyTests(unittest.IsolatedAsyncioTestCase):
             try:
                 async with moonraker(peer, process_request=peer.upgrade) as url:
                     async with terminal(url, width=160, height=48,
-                                        command=launch(url, trace, 60, "rates")) as session:
+                                        command=launch(url, trace, 10, "rates")) as session:
                         await session.wait_output(b"PHASEGLASS")
                         await peer.ready()
                         session.active = session.sample("active")

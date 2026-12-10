@@ -26,8 +26,10 @@ _PROMPT = b"__NEON_JOB_SHELL__ "
 _BASH = ("env", f"PS1={_PROMPT.decode()}", "PROMPT_COMMAND=", "HISTFILE=/dev/null",
          "bash", "--noprofile", "--norc", "--noediting", "-i")
 _PASTE_MODES = (b"\x1b[?2004h", b"\x1b[?2004l")
-# Linux x86-64 only. This qualification reads the main thread's actual syscall.
-_WRITE_SYSCALLS = {1, 20}  # write, writev
+# Linux UAPI write and writev numbers. Do not infer a blocked writer on
+# architectures whose syscall numbers and procfs contract are not known.
+_WRITE_SYSCALLS = {"x86_64": {1, 20}, "aarch64": {64, 66}}
+LINUX_WRITE_PROBE = sys.platform == "linux" and platform.machine() in _WRITE_SYSCALLS
 _EXIT_LIMIT = 2.5
 
 
@@ -58,7 +60,7 @@ def blocking_write(pid):
     except FileNotFoundError:
         return None
     fields = line.split()
-    if not fields or not fields[0].isdigit() or int(fields[0]) not in _WRITE_SYSCALLS:
+    if not fields or not fields[0].isdigit() or int(fields[0]) not in _WRITE_SYSCALLS.get(platform.machine(), ()):
         return None
     return {"syscall_number": int(fields[0]), "fd": int(fields[1], 0)} if int(fields[1], 0) == 1 else None
 
@@ -104,8 +106,8 @@ class PressurePeer(ShellPeer):
                 raise
 
 
-@unittest.skipUnless(sys.platform == "linux" and platform.machine() == "x86_64",
-                     "requires Linux x86-64 /proc syscall and controlling PTY evidence")
+@unittest.skipUnless(LINUX_WRITE_PROBE,
+                     "requires Linux x86-64 or ARM64 /proc syscall and controlling PTY evidence")
 class WorkbenchShellPressureTests(unittest.IsolatedAsyncioTestCase):
     async def test_real_pty_deadline_control_fails_without_shutdown(self):
         program = ("import os,signal; signal.signal(signal.SIGTERM, signal.SIG_IGN); "

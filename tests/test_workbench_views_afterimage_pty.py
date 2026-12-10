@@ -11,12 +11,7 @@ from .workbench_shell_pty import ENTER_SCREEN, EXIT_SCREEN, WAIT, ShellPeer, ter
 
 
 _EXAMPLES = Path(__file__).resolve().parents[1] / "docs/examples/afterimage"
-_PROGRAM = """
-import sys
-from klipipe.workbench.app import run
-
-raise SystemExit(run(sys.argv[1], afterimage_paths=tuple(sys.argv[2:])))
-"""
+_PROGRAM = Path(sys.executable).with_name("phaseglass")
 
 
 class AfterimagePtyTests(unittest.IsolatedAsyncioTestCase):
@@ -50,7 +45,8 @@ class AfterimagePtyTests(unittest.IsolatedAsyncioTestCase):
         after = _EXAMPLES / "rounding-after.json"
         peer = ShellPeer()
         async with moonraker(peer, process_request=peer.upgrade) as url, terminal(
-            url, width=120, height=36, command=(sys.executable, "-c", _PROGRAM, url, str(before), str(after)),
+            url, width=120, height=36,
+            command=(_PROGRAM, "--url", url, "--afterimage", str(before), str(after)),
             evidence_name="views-afterimage-exact", peer=peer,
         ) as session:
             await self.open_afterimage(session, peer)
@@ -80,7 +76,7 @@ class AfterimagePtyTests(unittest.IsolatedAsyncioTestCase):
             malformed.write_bytes(b"\x1b]0;PRIVATE-SNAPSHOT-CONTENT\x07")
             peer = ShellPeer()
             async with moonraker(peer, process_request=peer.upgrade) as url, terminal(
-                url, command=(sys.executable, "-c", _PROGRAM, url, str(before), str(malformed)),
+                url, command=(_PROGRAM, "--url", url, "--afterimage", str(before), str(malformed)),
                 evidence_name="views-afterimage-invalid", peer=peer,
             ) as session:
                 await self.open_afterimage(session, peer)

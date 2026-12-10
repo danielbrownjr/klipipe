@@ -145,3 +145,17 @@ class QualificationRecorderTests(unittest.TestCase):
             )
         self.assertEqual((record["status"], record["exit_code"], output), ("fail", 7, b""))
         self.assertNotIn(directory, json.dumps(record))
+
+    def test_opt_in_evidence_retains_child_stdout_and_diagnostics(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            log = root / "check.log"
+            result, output = recorder.run_check(
+                "dependency_integrity",
+                [sys.executable, "-c", "import sys; print('stdout'); print('stderr', file=sys.stderr)"],
+                root, recorder.check_environment(root), 5, log_file=log,
+            )
+            self.assertEqual(result["status"], "pass")
+            self.assertEqual(output, b"stdout\n")
+            self.assertEqual(log.read_bytes(), b"stderr\n")
+            self.assertEqual(log.with_suffix(".stdout").read_bytes(), b"stdout\n")

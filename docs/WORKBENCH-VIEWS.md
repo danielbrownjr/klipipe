@@ -1,12 +1,49 @@
 # PHASEGLASS presentation contract
 
-The internal Stage 4 workbench consumes immutable snapshots. Curses and
+The workbench consumes immutable snapshots. Curses and
 input belong to the foreground main thread. The observer thread owns
 its dedicated WebSocket and processes lifecycle updates independently.
 The shell uses the Stage 3 `window.refresh()` path for blocking
 presentation output. Color and keypad initialization use the shell's
-private nonblocking terminal output descriptor. No runtime package,
-entry point, or public CLI option was added in Stage 4.
+private nonblocking terminal output descriptor.
+
+## Invocation
+
+One Klipipe installation provides `klip` and `phaseglass`. Start the
+read-only workbench with `klip -pg`, `klip –pg` (en dash), or
+`phaseglass`. Use the selector as the first argument to `klip`, then
+give whole workbench option names. The selector has no meaning after
+`--` or inside a classic script. Use classic `klip --interactive` for
+explicit G-code execution. PHASEGLASS has no emergency-stop function.
+
+| Option | Meaning |
+| --- | --- |
+| `--url URL` | Full `ws://` or `wss://` endpoint, including the WebSocket path |
+| `--host HOST`, `--port PORT` | Construct a `ws://` endpoint at `/websocket`. Defaults to `127.0.0.1:7125`. |
+| `--theme` | Starting theme, one of `neon`, `instrument`, or `mono`. Defaults to Neon. |
+| `--fps FPS` | Presentation ceiling, an integer from 1 to 10. Defaults to 5. |
+| `--ascii` | Use ASCII presentation glyphs |
+| `--afterimage BEFORE AFTER` | Explicitly select two local snapshot files. Press `a` to compare them. |
+| `--help`, `--version` | Print help or the installed distribution version and exit |
+
+Use either `--url` or the host/port options. URLs exclude credentials,
+query strings and fragments. Set either `MOONRAKER_API_KEY` or
+`MOONRAKER_ACCESS_TOKEN` in the environment for protected endpoints.
+A connection carrying credentials requires `wss://` or a literal
+loopback IP address. Standard certificate verification applies.
+`SSL_CERT_FILE` can point to a trusted CA bundle. Use
+`--afterimage ./before.json ./after.json` if a relative filename needs
+to be distinguished from an option. The comparison itself is local.
+
+PHASEGLASS requires a foreground TTY for both input and output, Python
+curses and a full-screen terminfo entry. The observer stays idle at
+startup until the terminal reaches 31 columns by 15 rows. `NO_COLOR`
+selects monochrome styling, and limited terminfo color support falls
+back to a smaller palette or monochrome. Python diagnostic color
+settings are separate from curses presentation. The launcher prints
+plain help and argument diagnostics. The local qualification scope
+is Linux x86-64 PTYs. Native ARM64, Apple Silicon, Ghostty and Blink/SSH
+acceptance are separate.
 
 ## Layout and provenance
 
@@ -36,7 +73,7 @@ field remains current. Graph arithmetic uses checked finite ranges.
 The rendering boundary escapes terminal controls and limits cell use.
 Credential masking occurs in upstream normalization before clipping.
 
-## Operation within the internal session
+## Controls
 
 | Key | Action |
 | --- | --- |
@@ -84,3 +121,9 @@ network await on the presentation path. Terminal and watchdog behavior
 remain as described in [the terminal contract](WORKBENCH-TERMINAL.md).
 Kernel termios restoration, visible screen reset, orderly worker close
 and forced process termination are separate outcomes.
+Ctrl-Z hands the terminal back to the shell, and `fg` resumes the view.
+The workbench disables IXON while in the foreground, so Ctrl-S does not
+pause output. If the reader remains blocked during shutdown, the
+watchdog can restore kernel attributes and exit even when a visible
+screen reset cannot reach the terminal. After return to the shell,
+`reset` can reinitialize the display if it remains garbled.

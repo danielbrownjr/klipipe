@@ -57,6 +57,13 @@ def main():
 
         Terminal.acquire = acquire_window
         StateStore.apply = apply_update
+    if mode in {"trust", "rates"}:
+        from klipipe.workbench.launcher import main as launcher
+
+        options = ["--url", url, "--fps", fps]
+        if files:
+            options += ["--afterimage", *files]
+        return launcher(options)
     return app.run(url, fps=int(fps), afterimage_paths=files or None)
 
 
