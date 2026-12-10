@@ -206,6 +206,15 @@ class EditorTerminal:
         self.writer.write_terminal(self.erase + "klip: " + message + "\n")
         self.redraw()
 
+    def completion_batch(self, lines):
+        if (not self.active or self.editor is None or self.writer.error is not None
+                or self.writer.terminal_backlogged()):
+            return False
+        self.visible = False
+        admitted = self.writer.write_terminal(self.erase + "\n".join(lines) + "\n")
+        self.redraw()
+        return admitted is not None
+
     def finish(self, line):
         if self.editor is None:
             return

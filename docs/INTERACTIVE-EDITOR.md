@@ -67,3 +67,48 @@ end the session with exit 1 and a diagnostic where stderr is writable.
 Each explicit submission produces at most one client request. A lost
 reply or an interrupted session can leave execution undetermined.
 Klipipe never automatically retries or replays a script.
+
+## Command completion
+
+Type an ASCII prefix, such as `SET_HE`, and press Tab at the end of
+the first command token. Matching is case-insensitive. Arguments and
+comments to the right stay intact. Completion skips line numbers,
+checksummed lines and a cursor within an unfinished token. Tab inserts
+nothing. It writes up to eight sorted names above the prompt and restores
+the current draft and cursor. Repeated Tab on the same draft and catalog
+does not repeat a batch already queued for scrollback. If the list
+includes `Ctrl-F inserts`, press Ctrl-F to insert the unique suffix.
+Enter sends exactly the text now in the draft. Ctrl-F leaves the draft
+intact if it has changed or the full suffix would exceed 16 KiB.
+
+Ctrl-R refreshes the catalog for an eligible prefix. During an existing
+discovery read, further discovery keys leave that read in place. Press Tab
+again if an intervening edit made its suggestions stale. Paste and
+terminal escape sequences never initiate completion. The same shared tty
+requirements apply as for the editor. JSON, redirected I/O, raw console
+mode and canonical fallback have no completion action.
+
+The first read uses the existing authorized connection and a one-shot
+`printer.objects.query` for `gcode.commands`. Catalogs expire after
+30 seconds or on a Klippy lifecycle notification or connection loss.
+Klipipe holds at most 512 validated names in memory and saves none to
+disk. `+N more` counts known matching names beyond the eight shown.
+`Catalog limited` marks incomplete discovery and disables suffix offers.
+`No known matches` means a limited catalog has no matching validated
+names. `No matches` means a complete catalog has none. Unsupported
+spellings and names matching the configured credential are omitted.
+If output is congested, a later Tab can retry a batch that was declined.
+
+`Completion unavailable` and `Completion timed out` leave the draft
+editable on a usable connection. An obsolete reply draws no status.
+Fatal protocol errors, such as invalid JSON or a frame over the existing
+1 MiB limit, end the session and can discard an unsent draft. A failed
+completion read never submits or replays that draft.
+
+Typing stays responsive during discovery. Enter discards the proposal
+and can wait for the current read's remaining one-second deadline
+before sending the explicit script. A lost connection can prevent the
+send. Late replies are ignored and scripts are never replayed. Catalog
+membership carries no claim about printer readiness, command origin or
+execution. Completion and the CLI transport are not independent safety
+or emergency-stop systems.

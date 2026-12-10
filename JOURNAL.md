@@ -892,3 +892,19 @@ The remediation will use an explicit byte-measurement PTY with only ONLCR cleare
 The previous exact installed wheel passed the two focused pressure checks and the eight corrupted-transcript controls on Linux with the updated fixture. Only the two byte-integrity PTYs clear ONLCR. The fixture verifies the active output flags and restores the full configured terminal attributes. Short-burst checks retain all 6,000 exact sequential records, draft recovery and single explicit submission. The overflow probe independently counts accepted console writes and checks every accepted 1,024-byte payload in raw order before mode reset and the incomplete-output diagnostic. It still measures the 4 MiB limit while the reader is stopped and checks the foreground, live and post-reap terminal attributes, the exit status, and zero scripts.
 
 Independent Linux PTY comparisons using direct writers and the previous exact installed editor succeeded with ONLCR enabled and disabled. An extra carriage return produces the same failed overflow equality in a negative control. The historical Darwin overflow mechanism remains unknown because its failed record bytes were not logged. The native repeat procedure will preserve both output-mode profiles and raw differences. Freeze the scoped fixture change and run exact installed distributions next.
+
+
+## 2026-12-10T03:55:15Z — Implement WP5 command completion
+
+Verified promoted main `761bfc9f6d7c6ff50b25ae7b9c4bb25f33b0192c`, tree `bbb36f294f913ddc4671836f7a11dfb7f58e4737`, and the accepted Stage B ancestry on an isolated branch. Retrieved the four canonical records and verified the accepted specification, the focused foundation re-review and the original discovery bundle. The discovery experiments and exact historical artifacts remain separate.
+
+Tab and Ctrl-R use the existing shared interactive editor and one protected projected read. Ctrl-F inserts only an offered unique suffix for the same draft and catalog generation. Enter clears the offer and waits only for the outstanding read's original absolute deadline before existing explicit submission. The only completion scrollback goes through the ordered writer. The version stays at provisional 0.4.0.
+
+Focused Linux source checks passed the editor model, synthetic lifecycle and subscription checks, pressure and transcript runs at 12/24/80 columns, and success, timeout and disconnect with Enter pending. An initial PTY launch used the prior installed Stage B executable and timed out waiting for WP5 requests. Repeating against the actual WP5 executable passed. Exact wheel and sdist qualification, hosted and native acceptance are recorded separately. The prior unexplained Nyx submission remains open.
+
+
+## 2026-12-10T09:45:03Z — Remediate bounded WP5 review findings
+
+The owner accepted the independent review's approval with nonblocking recommendations at `246252999ad1aa879be7e8e3ef4ea5fd1df672c4`. WP5-R-101 remembers the last admitted catalog batch so repeated Tab does not repeat it. WP5-R-102 reports the known count beyond eight displayed matches. WP5-R-104 distinguishes empty complete results from limited results with no known matches. Source checks and an original-wheel negative control verify the display change and synthetic request counts at 12 columns.
+
+WP5-R-103 records the owner decision to retain the Stage B fail-closed transport. Recoverable read errors leave the draft editable on a usable connection. Fatal framing and protocol errors can end the session and discard the draft unsent. No production transport, script-outcome, deadline or terminal restoration path changed. I-1 and I-2 remain absolute-deadline characterizations. N-1, N-2, P-1 and the unexplained historical Nyx observation retain their previous dispositions. Exact installed-artifact evidence and pending qualification gates will be recorded in the existing consolidation journal.

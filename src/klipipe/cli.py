@@ -14,6 +14,7 @@ import textwrap
 from importlib.metadata import version
 
 from .client import Moonraker
+from .completion import Completion
 from .config import auth_headers, endpoint, is_cleartext_remote, positive_timeout
 from .editor import LineEditor
 from .errors import ClientError, RpcError, TransportClosed
@@ -266,10 +267,11 @@ class InteractiveInput:
 
 
 class EditedInput(InteractiveInput):
-    def __init__(self, screen):
+    def __init__(self, screen, client, ids, secret):
         super().__init__()
         self.screen = screen
         self.editor = LineEditor()
+        self.completion = Completion(client, ids, self.editor, screen, secret)
         self.input_allowed = asyncio.Event()
         self.input_allowed.set()
         # Preserve the order of valid complete lines and malformed later bytes
@@ -300,8 +302,15 @@ class EditedInput(InteractiveInput):
                     if kind == "warning":
                         self.screen.warning(value)
                         continue
+                    if kind in ("complete", "refresh_completion"):
+                        self.completion.request(refresh=kind == "refresh_completion")
+                        continue
+                    if kind == "accept_completion":
+                        self.completion.accept()
+                        continue
                     self.keys = self.keys[index + 1:]
                     if kind == "submit":
+                        self.completion.dismiss()
                         line = value
                     return line
                 self.keys = ""
@@ -594,6 +603,10 @@ async def interactive_commands(client, output, ids, timeout, source, terminal, s
         if line is None:
             return exit_code
         if line.strip():
+            if isinstance(source, EditedInput):
+                await source.completion.wait_for_discovery()
+                if output.failure is not None:
+                    raise output.failure
             code = await execute(client, output, next(ids), line, timeout)
             if code == 5 and terminal and output.failure is None:
                 exit_code = code
@@ -605,7 +618,7 @@ async def edit_session(client, output, ids, timeout):
     await output.stderr.drain(maximum=DIAGNOSTIC_DRAIN_TIMEOUT)
     screen = EditorTerminal(output.stdout, output.controls, sys.stderr,
                             forced_compact=output.mobile, color=output.color)
-    source = EditedInput(screen)
+    source = EditedInput(screen, client, ids, output.secret)
     loop = asyncio.get_running_loop()
     target = None
     restore_paste = False
@@ -683,6 +696,7 @@ async def edit_session(client, output, ids, timeout):
                     output.stdout.pause_terminal(False)
                     target = output.stdout.write_terminal(PASTE_OFF, final=True)
     finally:
+        await source.completion.close()
         # Restore tty input before attempting any potentially blocked write.
         # Terminal cleanup must follow the admitted console prefix. A separate
         # stderr write to the same tty could land inside one of its records.

@@ -3,6 +3,7 @@
 ## v0.4.0 beta (provisional)
 
 - Add bounded, session-only command recall and draft restoration on a shared interactive terminal.
+- Offer read-only command completion on Tab, with explicit suffix insertion and a bounded lookup on the existing connection.
 - Redraw the prompt when live responses arrive or the terminal resizes. Redirected input and machine-readable output keep their existing behavior.
 - Escape control characters in peer-supplied terminal diagnostics and reflow narrow help.
 
