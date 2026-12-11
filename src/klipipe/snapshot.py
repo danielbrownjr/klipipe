@@ -8,6 +8,7 @@ import re
 import stat
 import struct
 import sys
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
@@ -152,34 +153,93 @@ def _consistent_with_rounding(start: int | float | Decimal, end: int | float | D
     return abs(first_bits - last_bits) <= 2
 
 
-def compare(before: dict, after: dict) -> tuple[str, int]:
-    """Render the ordered differences and unavailable fields for two snapshots."""
-    lines = []
+@dataclass(frozen=True, slots=True)
+class Difference:
+    """One field in the fixed modes projection, with exact compared values."""
+
+    field: str
+    before: bool | int | float | Decimal | None
+    after: bool | int | float | Decimal | None
+    status: str
+    rounding: bool = False
+
+    @property
+    def before_text(self) -> str | None:
+        return None if self.before is None else _display_value(self.before)
+
+    @property
+    def after_text(self) -> str | None:
+        return None if self.after is None else _display_value(self.after)
+
+    @property
+    def difference_outside_display(self) -> bool:
+        return self.status == "changed" and self.before_text == self.after_text
+
+    @property
+    def missing(self) -> str | None:
+        if self.before is None:
+            return "both" if self.after is None else "before"
+        return "after" if self.after is None else None
+
+
+@dataclass(frozen=True, slots=True)
+class Comparison:
+    """Ordered field evidence shared by Afterimage presentations."""
+
+    before_time: str | None
+    after_time: str | None
+    rows: tuple[Difference, ...]
+    changed: int
+    equal: int
+    unavailable: int
+
+    @property
+    def code(self) -> int:
+        return 11 if self.unavailable else (10 if self.changed else 0)
+
+
+def compare_details(before: dict, after: dict) -> Comparison:
+    """Compare two validated or locally captured snapshots without formatting."""
+    rows = []
     changed = equal = unavailable = 0
     for field in FIELDS:
         first = before["fields"][field]
         last = after["fields"][field]
-        missing = [
-            location for location, entry in (("before", first), ("after", last))
-            if not entry["available"]
-        ]
-        name = f"gcode_move.{field}"
-        if missing:
+        start = first["value"] if first["available"] else None
+        end = last["value"] if last["available"] else None
+        if start is None or end is None:
             unavailable += 1
-            where = "both" if len(missing) == 2 else missing[0]
-            lines.append(f"{name}: unavailable in {where}")
-        elif _exact_value(first["value"]) == _exact_value(last["value"]):
+            rows.append(Difference(field, start, end, "unavailable"))
+        elif _exact_value(start) == _exact_value(end):
             equal += 1
+            rows.append(Difference(field, start, end, "equal"))
         else:
             changed += 1
-            start = _display_value(first["value"])
-            end = _display_value(last["value"])
+            rounding = field in ("speed_factor", "extrude_factor") and _consistent_with_rounding(
+                start, end,
+            )
+            rows.append(Difference(field, start, end, "changed", rounding))
+    return Comparison(
+        before.get("captured_at"), after.get("captured_at"), tuple(rows),
+        changed, equal, unavailable,
+    )
+
+
+def compare(before: dict, after: dict) -> tuple[str, int]:
+    """Render the classic report from the structured comparison."""
+    result = compare_details(before, after)
+    lines = []
+    for row in result.rows:
+        name = f"gcode_move.{row.field}"
+        if row.status == "unavailable":
+            lines.append(f"{name}: unavailable in {row.missing}")
+        elif row.status == "changed":
+            start, end = row.before_text, row.after_text
             detail = " (difference outside display)" if start == end else ""
             lines.append(f"{name}: {start} -> {end}{detail}")
-            if field in ("speed_factor", "extrude_factor") and _consistent_with_rounding(
-                first["value"], last["value"],
-            ):
+            if row.rounding:
                 lines.append("  (consistent with floating-point rounding)")
-    lines.append(f"{changed} changed, {equal} equal, {unavailable} unavailable")
-    code = 11 if unavailable else (10 if changed else 0)
-    return "\n".join(lines) + "\n", code
+    lines.append(
+        f"{result.changed} changed, {result.equal} equal, {result.unavailable} unavailable"
+    )
+    return "\n".join(lines) + "\n", result.code

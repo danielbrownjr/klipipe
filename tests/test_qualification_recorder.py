@@ -50,6 +50,7 @@ class QualificationRecorderTests(unittest.TestCase):
         }):
             env = recorder.check_environment("/disposable")
         self.assertEqual(env["HOME"], "/disposable")
+        self.assertEqual(env["LC_ALL"], "en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8")
         self.assertTrue({"MOONRAKER_API_KEY", "MOONRAKER_ACCESS_TOKEN", "PYTHONPATH",
                          "HOSTNAME", "BASH_ENV"}.isdisjoint(env))
 
@@ -145,3 +146,17 @@ class QualificationRecorderTests(unittest.TestCase):
             )
         self.assertEqual((record["status"], record["exit_code"], output), ("fail", 7, b""))
         self.assertNotIn(directory, json.dumps(record))
+
+    def test_opt_in_evidence_retains_child_stdout_and_diagnostics(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            log = root / "check.log"
+            result, output = recorder.run_check(
+                "dependency_integrity",
+                [sys.executable, "-c", "import sys; print('stdout'); print('stderr', file=sys.stderr)"],
+                root, recorder.check_environment(root), 5, log_file=log,
+            )
+            self.assertEqual(result["status"], "pass")
+            self.assertEqual(output, b"stdout\n")
+            self.assertEqual(log.read_bytes(), b"stderr\n")
+            self.assertEqual(log.with_suffix(".stdout").read_bytes(), b"stdout\n")

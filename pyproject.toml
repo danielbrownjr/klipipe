@@ -23,6 +23,7 @@ Repository = "https://github.com/danielbrownjr/klipipe"
 
 [project.scripts]
 klip = "klipipe.cli:main"
+phaseglass = "klipipe.workbench.launcher:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
