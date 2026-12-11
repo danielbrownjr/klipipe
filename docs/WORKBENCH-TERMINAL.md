@@ -30,9 +30,16 @@ key-to-RPC path.
 The application starts one observer worker with its own asyncio loop
 and socket. The worker runs its existing Stage 2 transport, including
 the one-second WebSocket close policy. Snapshots need no call into
-that loop. The application joins the worker after stopping and
-restoring the terminal on ordinary exit. Worker diagnostics and
-auth/TLS dispositions are surfaced without raw exception contents.
+that loop. On ordinary exit the application requests worker stop,
+restores the terminal, then waits up to 1.25 seconds for the worker.
+The wait allows the existing close handshake to time out and the
+worker to unwind. A peer that does not acknowledge close can still
+produce a normal exit when the worker finishes within that bound.
+An overrun forces process exit after terminal release to avoid
+interpreter shutdown waiting indefinitely on the worker's executor.
+It gives exit status 3 unless a catchable signal supplies the status.
+A genuine worker failure also gives exit status 3. Worker diagnostics
+and auth/TLS dispositions omit raw exception contents.
 
 The shell installs its SIGTSTP request handler before
 curses initialization, so the library and application do not compete
@@ -55,21 +62,25 @@ as it updates.
 | --- | ---: |
 | Ordinary quit | 0 |
 | Startup terminal/environment error | 2 |
-| Observer/configuration or presentation error | 3 |
+| Observer/configuration or presentation error, including worker shutdown overrun | 3 |
 | SIGINT, SIGTERM, SIGHUP, SIGQUIT | 130, 143, 129, 131 |
 | Forced termination without a catchable-signal status | 3 |
 
 CPython writes the caught signal number to a nonblocking wakeup pipe.
 A separate watchdog thread monitors the pipe, even when the main
-thread is inside a GIL-releasing terminal write. Ordinary cleanup also
-arms the deadline. On the first shutdown request the watchdog allows
-one second for cleanup, then attempts an ownership-checked
-`tcsetattr(TCSANOW)` and exits the process if cleanup has not finished.
-The synthetic suite uses a 2.5-second end-to-end tolerance for signal
-delivery, polling and scheduling and records measured timing. Termios
-restoration happens before potentially blocked display reset. The
-watchdog itself never calls curses, tries to write a visual reset,
-waits for network I/O or changes another foreground process's terminal.
+thread is inside a GIL-releasing terminal write. The first catchable
+shutdown signal starts a one-second process deadline. Ordinary exit
+has a separate one-second deadline for terminal cleanup. If either
+deadline expires while terminal cleanup is pending, the watchdog
+attempts an ownership-checked `tcsetattr(TCSANOW)` and exits the
+process. Termios restoration happens before potentially blocked
+display reset. Once terminal cleanup finishes, its deadline is
+disarmed and the signal deadline remains in effect for the bounded
+worker wait. The watchdog leaves terminal state alone in that phase.
+The synthetic suite uses a 2.5-second end-to-end ceiling and records
+measured timing. The watchdog never calls curses, writes a visual
+reset, waits for network I/O or changes another foreground process's
+terminal.
 
 The presentation path uses `window.refresh()`, which releases the
 GIL around `wrefresh` on the tested Python builds. `curses.doupdate()`
@@ -80,8 +91,10 @@ its flags are preserved. The exact kernel attributes are restored and
 checked again after ordinary display cleanup. SIGTERM on an
 unreadable PTY can therefore restore attributes even though the visible
 alternate-screen exit cannot be delivered. Forced exit closes the
-worker socket through process teardown, while ordinary stop joins the
-worker and closes the socket through its context manager.
+worker socket through process teardown. During an ordinary stop the
+worker closes the socket through its context manager. If the worker
+overruns its separate wait, forced process teardown closes any socket
+still open, without any further terminal restoration.
 [CPython curses refresh implementation](https://github.com/python/cpython/blob/v3.14.0/Modules/_cursesmodule.c#L2266-L2296)
 
 Catchable-signal handling depends on the process being scheduled and

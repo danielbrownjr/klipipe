@@ -1,4 +1,4 @@
-"""A signal wakeup pipe and a terminal-independent shutdown deadline."""
+"""A signal wakeup pipe and a watchdog for terminal shutdown."""
 
 import os
 from selectors import DefaultSelector, EVENT_READ
@@ -17,7 +17,8 @@ class Shutdown:
         self._restore = restore
         self._signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT)
         self._signum = None
-        self._ordinary_deadline = None
+        self._terminal_deadline = None
+        self._terminal_released = False
         self._complete = False
         self.suspend_requested = False
 
@@ -55,9 +56,14 @@ class Shutdown:
             # for these local requests, which need only wake the watchdog.
             pass
 
-    def arm(self):
-        # The same deadline protects ordinary cleanup if its output stalls.
-        self._ordinary_deadline = monotonic() + SHUTDOWN_GRACE
+    def arm_terminal_cleanup(self):
+        # Ordinary cleanup can still stall on terminal output.
+        self._terminal_deadline = monotonic() + SHUTDOWN_GRACE
+        self._notify()
+
+    def finish_terminal_cleanup(self):
+        self._terminal_released = True
+        self._terminal_deadline = None
         self._notify()
 
     def __exit__(self, *_exc):
@@ -80,6 +86,7 @@ class Shutdown:
             self._wait(selector)
 
     def _wait(self, selector):
+        signal_deadline = None
         deadline = None
         while True:
             remaining = None if deadline is None else max(0.0, deadline - monotonic())
@@ -88,16 +95,17 @@ class Shutdown:
                 for value in os.read(self._reader, 256):
                     if value in self._signals and self._signum is None:
                         self._signum = value
-                        if deadline is None:
-                            deadline = monotonic() + SHUTDOWN_GRACE
+                        signal_deadline = monotonic() + SHUTDOWN_GRACE
             if self._complete:
                 return
-            if self._ordinary_deadline is not None:
-                deadline = (self._ordinary_deadline if deadline is None
-                            else min(deadline, self._ordinary_deadline))
+            deadline = signal_deadline
+            terminal_deadline = None if self._terminal_released else self._terminal_deadline
+            if terminal_deadline is not None:
+                deadline = terminal_deadline if deadline is None else min(deadline, terminal_deadline)
             if deadline is not None and monotonic() >= deadline:
                 # No curses, output or worker call is permitted in this path.
                 try:
-                    self._restore()
+                    if not self._terminal_released:
+                        self._restore()
                 finally:
                     os._exit(128 + self._signum if self._signum else 3)

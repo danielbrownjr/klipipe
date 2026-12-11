@@ -96,9 +96,14 @@ ownership. See pinned Moonraker
 Authorization enables monotonic connection-activity timestamps for
 valid received frames. Field timestamps change only on a corresponding
 status update. Quiet unchanged fields stay current until the applicable
-generation or link ends. The shared WebSocket's keepalive detects a
-dead link even when telemetry is quiet. None of the states is a claim
-about physical printer safety.
+generation or link ends. The domain and view reserve `LINK_UNHEALTHY`.
+The production transport does not emit it. In the final review's
+frozen-peer test, the bounded history poll and its read deadline
+detected link loss, producing a disconnected state and stale telemetry
+approximately 5.5 seconds after the peer froze. WebSocket keepalive
+provides a slower backstop. The observed detection interval depends
+on the peer, link and timing of the poll. None of the states is a
+claim about physical printer safety.
 
 ## Observation and reconnect
 

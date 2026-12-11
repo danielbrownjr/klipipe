@@ -8,7 +8,7 @@ from threading import current_thread, main_thread
 from time import monotonic, sleep
 
 from ..errors import ClientError
-from ._shutdown import SHUTDOWN_GRACE, Shutdown
+from ._shutdown import Shutdown
 from ._terminal import MIN_COLS, MIN_ROWS, Terminal, TerminalError, preflight
 from ._worker import ObserverWorker
 from .afterimage import AfterimageError, load_afterimage
@@ -18,6 +18,8 @@ from .transport import ObserverTransport, TransportOutcome
 
 _DEFAULT_FPS = 5
 _MAX_FPS = 10
+# Allow the unchanged one-second WebSocket close timeout and worker teardown.
+_OBSERVER_JOIN_TIMEOUT = 1.25
 
 
 def _line(screen, row, label):
@@ -197,15 +199,22 @@ def run(url, *, draw=None, fps=_DEFAULT_FPS, theme="neon", ascii_mode=False, aft
                     "workbench presentation failed" if active else "could not initialize the full-screen terminal"
                 )
             finally:
-                shutdown.arm()
+                shutdown.arm_terminal_cleanup()
                 worker.stop()
                 if not terminal.release() and code == 0:
                     code, message = 3, "could not restore the original terminal attributes"
-                while not worker.join(SHUTDOWN_GRACE):
-                    # A hung worker must not disarm the process deadline.
-                    pass
                 if message is not None and shutdown.signum is None and terminal.foreground():
                     _diagnostic(message)
+                shutdown.finish_terminal_cleanup()
+                if not worker.join(_OBSERVER_JOIN_TIMEOUT):
+                    # Interpreter shutdown may otherwise wait on the worker's
+                    # executor. The terminal lease has already been released.
+                    os._exit(128 + shutdown.signum if shutdown.signum else 3)
+                worker_failed = worker.failure is not None or worker.outcome in (
+                    TransportOutcome.AUTH_REJECTED, TransportOutcome.TLS_FAILED,
+                )
+                if code == 0 and worker_failed:
+                    code = 3
     except (OSError, RuntimeError, ValueError):
         _diagnostic("could not establish workbench terminal lifecycle")
         return 2
