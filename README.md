@@ -114,7 +114,7 @@ TLS certificates use Python's normal trust store and hostname verification. To u
 
 ### PHASEGLASS workbench
 
-Run `klip -pg`, `klip –pg` or `phaseglass` from the same development distribution. The workbench shows generic thermal and job telemetry, connection and Klippy health, metadata-first observations, a read-only command catalog, and optional local Afterimage comparisons. Use classic `klip --interactive` for explicit G-code execution. PHASEGLASS has no emergency-stop or printer safety function.
+Run `klip -pg`, `klip --pg` or `phaseglass` from the same development distribution. The workbench shows generic thermal and job telemetry, connection and Klippy health, metadata-first observations, a read-only command catalog, and optional local Afterimage comparisons. Use classic `klip --interactive` for explicit G-code execution. PHASEGLASS has no emergency-stop or printer safety function.
 
 ```bash
 klip -pg --help

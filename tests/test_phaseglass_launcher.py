@@ -16,7 +16,8 @@ from .workbench_shell_pty import ENTER_SCREEN, EXIT_SCREEN, ShellPeer, terminal
 
 
 _BIN = Path(sys.executable).parent
-_FORMS = (("klip", "-pg"), ("klip", "–pg"), ("phaseglass",))
+_FORMS = (("klip", "-pg"), ("klip", "--pg"), ("phaseglass",))
+_EN_DASH_TOKEN = "\u2013pg"
 _COLOR = re.compile(rb"\x1b\[(?:38;5;[0-9]+|3[1-6]|9[0-7])m")
 _INDEXED_COLOR = re.compile(rb"\x1b\[38;5;[0-9]+m")
 _CLASSIC_WITHOUT_WORKBENCH = """
@@ -98,9 +99,18 @@ class PublicLauncherTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(session.raw_after, session.baseline)
         self.assertFalse(session.fallback)
 
+    def test_selector_spellings_use_ascii_hyphen_minus(self):
+        selectors = tuple(form[1] for form in _FORMS if form[0] == "klip")
+        self.assertEqual(tuple(tuple(map(ord, selector)) for selector in selectors),
+                         ((0x2D, 0x70, 0x67), (0x2D, 0x2D, 0x70, 0x67)))
+        self.assertEqual(tuple(map(ord, _EN_DASH_TOKEN)), (0x2013, 0x70, 0x67))
+
     async def test_all_installed_entry_forms_open_same_read_only_application(self):
         for index, form in enumerate(_FORMS):
             with self.subTest(form=form):
+                rc, out, err = await self.command_result(_entry(form, "--help"))
+                self.assertEqual((rc, err), (0, b""))
+                self.assertIn(b"read-only Klipipe workbench", out)
                 peer = ShellPeer()
                 async with moonraker(peer, process_request=peer.upgrade) as url, terminal(
                     url, command=_entry(form, "--url", url, "--theme", "instrument"),
@@ -235,21 +245,23 @@ with open(os.devnull, 'wb') as stream:
         launch = (sys.executable, "-c", _CLASSIC_WITHOUT_WORKBENCH)
         async with moonraker(handler) as url:
             port = str(urlsplit(url).port)
-            for args in (("--url", url, "--", "-pg"), ("--p", port, "–pg"),
-                         ("--url", url, "STATUS –pg")):
+            for args in (("--url", url, "--", "-pg"), ("--url", url, "--", "--pg"),
+                         ("--p", port, _EN_DASH_TOKEN), (_EN_DASH_TOKEN, "--url", url),
+                         ("--url", url, "STATUS --pg")):
                 rc, out, err = await self.command_result((*launch, *args))
                 self.assertEqual((rc, out, err), (0, b"", b""))
             rc, out, err = await self.command_result(
-                (*launch, "--url", url, "--interactive"), data=b"-pg\n",
+                (*launch, "--url", url, "--interactive"), data=b"-pg\n--pg\n",
             )
             self.assertEqual((rc, out, err), (0, b"", b""))
-            for args in (("--url", url, "-pg"), ("-pgx",), ("--pg",),
-                         ("--interactive", "–pg")):
+            for args in (("--url", url, "-pg"), ("--url", url, "--pg"),
+                         ("-pgx",), ("--pgx",), ("--interactive", _EN_DASH_TOKEN)):
                 rc, out, err = await self.command_result((*launch, *args))
                 self.assertEqual((rc, out), (2, b""))
                 self.assertTrue(err.startswith(b"usage: klip [OPTIONS]"))
                 self.assertNotIn(b"PHASEGLASS", err)
-        self.assertEqual(scripts, ["-pg", "–pg", "STATUS –pg", "-pg"])
+        self.assertEqual(scripts, ["-pg", "--pg", _EN_DASH_TOKEN, _EN_DASH_TOKEN, "STATUS --pg",
+                                   "-pg", "--pg"])
 
     async def test_help_and_errors_stay_plain_with_real_terminal_descriptors(self):
         for profile in ({}, {"NO_COLOR": "1"}, {"PYTHON_COLORS": "0"},

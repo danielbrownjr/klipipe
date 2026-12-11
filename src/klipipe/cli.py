@@ -789,7 +789,7 @@ def compare_files(paths: list[str]) -> int:
 
 def main() -> int:
     argv = sys.argv[1:]
-    if argv and argv[0] in ("-pg", "–pg"):
+    if argv and argv[0] in ("-pg", "--pg"):
         from .workbench.launcher import main as launch_workbench
 
         return launch_workbench(argv[1:], prog="klip -pg")

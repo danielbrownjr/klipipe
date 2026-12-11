@@ -10,11 +10,12 @@ private nonblocking terminal output descriptor.
 ## Invocation
 
 One Klipipe installation provides `klip` and `phaseglass`. Start the
-read-only workbench with `klip -pg`, `klip –pg` (en dash), or
-`phaseglass`. Use the selector as the first argument to `klip`, then
-give whole workbench option names. The selector has no meaning after
-`--` or inside a classic script. Use classic `klip --interactive` for
-explicit G-code execution. PHASEGLASS has no emergency-stop function.
+read-only workbench with `klip -pg`, `klip --pg`, or `phaseglass`.
+Both selectors use ASCII hyphens. Use the exact selector as the first
+argument to `klip`, then give whole workbench option names. The selector
+has no meaning after `--` or inside a classic script. Use classic
+`klip --interactive` for explicit G-code execution. PHASEGLASS has no
+emergency-stop function.
 
 | Option | Meaning |
 | --- | --- |
