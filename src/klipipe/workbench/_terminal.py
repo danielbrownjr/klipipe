@@ -1,9 +1,12 @@
 """Main-thread terminal ownership for the PHASEGLASS shell."""
 
 from contextlib import contextmanager
+import fcntl
 import importlib
 import os
 import select
+import struct
+import sys
 import termios
 
 
@@ -91,6 +94,18 @@ class Terminal:
             return False
         try:
             termios.tcsetattr(0, termios.TCSANOW, self._saved)
+            actual = termios.tcgetattr(0)
+            if actual == self._saved:
+                return True
+            if sys.platform != "darwin" or not (self._saved[3] & termios.ICANON):
+                return False
+            pending = self._saved.copy()
+            pending[3] |= termios.PENDIN
+            if actual != pending or not self.foreground():
+                return False
+            # XNU can defer canonical input processing on this transition.
+            # A slave readiness check settles PENDIN without consuming input.
+            fcntl.ioctl(0, termios.FIONREAD, struct.pack("i", 0))
             return termios.tcgetattr(0) == self._saved
         except _TTY_ERRORS:
             return False
