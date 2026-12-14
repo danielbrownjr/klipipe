@@ -317,11 +317,12 @@ def empty_deck_status(snapshot, now, rows):
     return _link_lines(snapshot, now)[:max(0, rows - 9)]
 
 
-def _empty_deck(screen, snapshot, now, rows, columns):
+def _empty_deck(screen, snapshot, now, rows, columns, *, recovery):
     h, w = rows - 5, columns
     screen.panel(3, 0, h, w, "THERMAL / STATUS")
     if snapshot.entities:
-        label = "No visible instruments"
+        label = "All instruments hidden"
+        screen.put(5, 2, recovery, "type", w - 4)
     elif snapshot.capabilities:
         label = "No generic telemetry discovered"
     else:
@@ -355,7 +356,7 @@ def draw_deck(screen: Screen, snapshot: Snapshot, *, now: float, layout: DeckLay
         return
     _deck_header(screen, snapshot, layout, layout_status)
     if not layout.ordered_ids:
-        _empty_deck(screen, snapshot, now, geometry.rows, geometry.columns)
+        _empty_deck(screen, snapshot, now, geometry.rows, geometry.columns, recovery="i Restore or reset")
         return
 
     entities = {entity.object_id: entity for entity in snapshot.entities}
@@ -383,7 +384,7 @@ def draw_scope(screen: Screen, snapshot: Snapshot, *, now: float, layout: DeckLa
         return
     h, w = geometry.rows, geometry.columns
     if layout.selected_id is None:
-        _empty_deck(screen, snapshot, now, h, w)
+        _empty_deck(screen, snapshot, now, h, w, recovery="d Deck to restore")
         return
     index = layout.ordered_ids.index(layout.selected_id)
     entity = next(entity for entity in snapshot.entities if entity.object_id == layout.selected_id)

@@ -179,6 +179,18 @@ def resolve_geometry(columns: int, rows: int, preferred: Grid | None = None) -> 
     return DeckGeometry(columns, rows, grid, scopes, lower_band, fallback=fallback)
 
 
+def _ordinary_order(explicit, admitted):
+    defaults = sorted(admitted, key=lambda object_id: (admitted[object_id] is EntityKind.FAN, object_id))
+    return tuple(dict.fromkeys((*explicit, *defaults)))
+
+
+def instrument_order(preferences: LayoutPreferences, entities: Iterable[Entity]) -> tuple[str, ...]:
+    """Ordinary order for editing, including hidden or missing preferences."""
+    admitted = {entity.object_id: entity.kind for entity in entities}
+    ordinary = _ordinary_order(preferences.order, admitted)
+    return tuple(dict.fromkeys((*ordinary, *sorted(preferences.hidden))))
+
+
 def _ordered_ids(preferences: LayoutPreferences, entities: Iterable[Entity]) -> tuple[str, ...]:
     admitted = {}
     for entity in islice(entities, MAX_ENTITIES + 1):
@@ -192,8 +204,7 @@ def _ordered_ids(preferences: LayoutPreferences, entities: Iterable[Entity]) -> 
         admitted.pop(object_id, None)
     pinned = tuple(object_id for object_id in preferences.pinned
                    if object_id in admitted and admitted[object_id] is not EntityKind.FAN)
-    defaults = sorted(admitted, key=lambda object_id: (admitted[object_id] is EntityKind.FAN, object_id))
-    candidates = (*pinned, *preferences.order, *defaults)
+    candidates = (*pinned, *_ordinary_order(preferences.order, admitted))
     return tuple(dict.fromkeys(object_id for object_id in candidates if object_id in admitted))
 
 

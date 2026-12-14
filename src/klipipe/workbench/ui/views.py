@@ -7,6 +7,7 @@ from math import ceil
 from .._model import MAX_SAMPLES, ConnectionState, EntityKind, FieldState
 from ..events import EventKind
 from .deck_layout import AUTO_GRID, FallbackReason, Grid, LayoutPreferences, resolve_deck, resolve_geometry
+from .instrument_editor import InstrumentEditor
 from .screen import Screen, THEMES, cells
 from .telemetry import draw_deck, draw_job, draw_scope, empty_deck_status
 
@@ -98,6 +99,7 @@ class Workbench:
         self.previous = "deck"
         self.preferences = LayoutPreferences()
         self.draft_grid = None
+        self.instrument_editor = None
         self.deck_selection = None
         self.autoscale = True
         self.disclosure_since = None
@@ -124,12 +126,22 @@ class Workbench:
             return None
         if key == ord("q"):
             return Action.QUIT
+        if self.instrument_editor is not None and key not in (ord("?"), ord("h"), ord("t")):
+            if self.page == "instruments":
+                self._instrument_key(key, self.shown(snapshot, now)[0], size)
+            elif key == 27:
+                self.page = "instruments"
+            return None
         if self.page == "layout" and key not in (ord("?"), ord("h"), ord("t")):
             self._layout_key(key)
             return None
         if key == ord("l") and self.page == "deck":
             self.draft_grid = self.preferences.grid
             self.page = "layout"
+        elif key == ord("i") and self.page == "deck":
+            layout = self.deck_layout(snapshot, size)
+            self.instrument_editor = InstrumentEditor(self.preferences, layout.selected_id)
+            self.page = "instruments"
         elif key == ord("d"):
             self.page = "deck"
         elif key == ord("f"):
@@ -191,6 +203,29 @@ class Workbench:
             self.draft_grid = Grid(grid.columns, 2 if grid.rows == 1 else 1)
         elif key == ord("a"):
             self.draft_grid = None
+
+    def _instrument_key(self, key, snapshot, size):
+        editor = self.instrument_editor
+        if key in (10, 13, self.curses.KEY_ENTER):
+            if editor.draft != self.preferences:
+                requested = self.deck_selection
+                if requested is None:
+                    requested = resolve_deck(self.preferences, *size, snapshot.entities).selected_id
+                newly_hidden = set(editor.draft.hidden).difference(self.preferences.hidden)
+                self.preferences = editor.draft
+                if requested is None or requested in newly_hidden:
+                    requested = resolve_deck(self.preferences, *size, snapshot.entities).selected_id
+                self.deck_selection = requested
+        elif key != 27:
+            if key == self.curses.KEY_UP:
+                key = ord("[")
+            elif key == self.curses.KEY_DOWN:
+                key = ord("]")
+            if 0 <= key < 128 and chr(key) in "[]-+xpr":
+                editor.edit(chr(key), snapshot.entities)
+            return
+        self.instrument_editor = None
+        self.page = "deck"
 
     def _move(self, step, snapshot, now, size):
         if self.page in ("observer", "responses"):
@@ -256,6 +291,9 @@ class Workbench:
             return (chrome, self.previous)
         if self.page == "layout":
             return (chrome, self.draft_grid)
+        if self.page == "instruments":
+            limited = shown.capabilities is not None and shown.capabilities.limited
+            return (chrome, limited, self.instrument_editor.content(shown.entities))
         if self.page == "job":
             return (chrome, self.scroll, _fields_key(snapshot.status, now), snapshot.retry_attempt,
                     _age(snapshot.connection_age(now)), snapshot.software_version)
@@ -280,7 +318,7 @@ class Workbench:
         common = (chrome, selected, placement, self.autoscale, shown.baseline_received, len(ordered), limited,
                   tuple((e.object_id, e.label, e.kind) for e in rows), values, histories)
         if not ordered:
-            return (common, shown.capabilities is not None,
+            return (common, bool(shown.entities), shown.capabilities is not None,
                     empty_deck_status(shown, stamp, layout.geometry.rows))
         if self.page == "scope" or layout.geometry.lower_band is None:
             return common
@@ -316,6 +354,8 @@ class Workbench:
             self._help(s)
         elif self.page == "layout":
             self._layout_settings(s)
+        elif self.page == "instruments":
+            self._instrument_settings(s, shown)
         self._footer(s)
 
     def _deck_status(self, geometry):
@@ -334,6 +374,21 @@ class Workbench:
                  "1-3 Columns  r Toggle rows", "a Auto", "Enter Apply  Esc Cancel")
         for row, text in enumerate(lines, 4):
             s.put(row, 2, text, "type", width=s.w - 4)
+
+    def _instrument_settings(self, s, snapshot):
+        status, object_id, controls, notice = self.instrument_editor.content(snapshot.entities)
+        title = "INSTRUMENTS / LIMITED" if snapshot.capabilities and snapshot.capabilities.limited else "INSTRUMENTS"
+        width = s.w - 4
+        s.panel(3, 0, s.h - 5, s.w, title, "accent")
+        s.put(2, 1, notice, "target", width=s.w - 2)
+        s.put(4, 2, status, "live", width=width)
+        # Admitted canonical IDs are bounded ASCII with credentials excluded
+        # by the provider. Wrap the full ID even when Deck labels clip.
+        for row, offset in enumerate(range(0, len(object_id), width), 5):
+            s.put(row, 2, object_id[offset:offset + width], "type", width=width)
+        s.put(s.h - 6, 2, "[ ] Pick  -/+ Move", "dim", width=width)
+        s.put(s.h - 5, 2, controls, "type", width=width)
+        s.put(s.h - 4, 2, "Enter Apply  Esc Cancel", "type", width=width)
 
     def _header(self, s, snapshot, now, resumed_at):
         s.put(0, 1, "PHASEGLASS", "accent")
@@ -363,15 +418,15 @@ class Workbench:
         s.rule(s.h - 2, 0, s.w)
         if self.editing:
             detail = "Type filter · Enter/Esc done"
-        elif self.page == "layout":
+        elif self.page in ("layout", "instruments"):
             detail = "t Theme  ? Help  q Exit"
         elif self.page == "deck":
             if s.w >= 88:
-                detail = "l Layout  f Scope  j Job  c Live  o Observe  p Catalog  a Diff  t Theme  ? Help  q"
+                detail = "i Instruments  l Layout  f Scope  j Job  c Live  o Obs  p Catalog  a Diff  t Theme  ? q"
             elif s.w >= 68:
-                detail = "l Layout  f Scope  j Job  p Cat  o Obs  t Theme  ? Help  q"
+                detail = "i Instruments  l Layout  f Scope  j Job  p Cat  o Obs  ? Help  q"
             else:
-                detail = "l Layout f Scope ? Help q"
+                detail = "i Instruments l Layout f ? q"
         elif s.w >= 88:
             detail = "d Deck  f Scope  j Job  c Live  o Observe  p Catalog  a Afterimage  t Theme  ? Help  q Exit"
         elif s.w >= 68:
@@ -482,6 +537,18 @@ class Workbench:
 
     def _help(self, s):
         s.panel(3, 0, s.h - 5, s.w, "INSTRUMENT KEYS", "accent")
+        if self.previous == "instruments":
+            lines = ("Arrows / [ ] Choose",
+                     "- / + Move within pin group",
+                     "p Pin or unpin thermal",
+                     "x Hide or show instrument",
+                     "Missing means unavailable",
+                     "r Reset all Deck settings",
+                     "Enter Apply  Esc Cancel",
+                     "? Return to editor")
+            for i, text in enumerate(lines, 4):
+                s.put(i, 2, text, "type", width=s.w - 4)
+            return
         context = {
             "catalog": "/ Filter · r Refresh catalog",
             "observer": "x Source filter · v Text disclosure",
@@ -489,8 +556,7 @@ class Workbench:
             "afterimage": "[ ] Compare another field",
             "layout": "Enter Apply · Esc Cancel",
         }.get(self.previous, "s Scale · Space Hold snapshot")
-        rows = (context, "d Deck · f Focus · j Job",
-                "l Deck layout",
+        rows = (context, "d Deck · f Focus · j Job", "l Deck layout", "i Instruments",
                 "1–3 / ↑↓ / [ ] Channel or scroll", "o Observe · c Live responses",
                 "p Catalog · a Afterimage", "t Theme · ? Return · q Exit")
         for i, text in enumerate(rows, 4):

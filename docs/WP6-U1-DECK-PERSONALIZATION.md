@@ -2,7 +2,7 @@
 
 WP6-U1 gives the operator control over the thermal Deck in PHASEGLASS. The published v0.4.0 workbench already pages through admitted instruments and offers a focused scope. A large terminal can fit more instruments on the Deck, and operator ordering can make the most relevant instruments easier to find. The initiative preserves the workbench's read-only authority, themes, glyph handling and terminal lifecycle. [v0.4.0 Beta](https://github.com/danielbrownjr/klipipe/releases/tag/v0.4.0) · [Published workbench documentation](https://github.com/danielbrownjr/klipipe/wiki)
 
-U1-A supplies the model and geometry resolver. U1-B integrates the responsive grid and in-session settings in the development workbench. See the [Deck controls](WORKBENCH-VIEWS.md#controls).
+U1-A supplies the model and geometry resolver. U1-B integrates the responsive grid. U1-C adds in-session instrument settings in the development workbench. See the [Deck controls](WORKBENCH-VIEWS.md#controls).
 
 ## Requirements and delivery stages
 
@@ -70,7 +70,9 @@ Use the same per-frame result to draw panes, derive frame-key inputs and interpr
 
 ### U1-C · Instrument preferences
 
-Add local pin, unpin, hide, restore and reorder operations against canonical object IDs. Expose hidden and currently missing preferences separately so the operator can recover either. Make reset restore the automatic arrangement and default entity order, including clearing custom pins and hidden state. Preserve visibility and focus behavior during reorder, missing/returning events and compact resize. Keep observation-text disclosure actions distinct from Deck hide and restore.
+The instrument editor stages pin, hide and reorder changes as immutable preferences. It shows full canonical object IDs and distinguishes hidden instruments from missing ones. Pin and ordinary groups each support earlier and later moves. Hidden instruments keep their saved order and pin, overflow pins remain accessible by paging, and the full reset clears the grid, order, pins and hidden set. Grid-only Auto remains available in the layout editor.
+
+The editor uses the currently shown snapshot, including a held snapshot when applicable. Cancel leaves the committed preferences and requested focus intact. Applying an explicit hide transfers affected focus to the first eligible identity, with an empty focus when all are hidden. Restoring an instrument preserves an existing anchor. The Deck distinguishes hidden instruments from an empty discovery.
 
 Verify precedence with an instrument both hidden and pinned, overflow pins, the final hide, restore of an absent identity, reconnect with reordered discovery, direct navigation and reset. Exercise both thermal and fan access, the existing cap and useful status in all themes. Leave storage for U1-D.
 

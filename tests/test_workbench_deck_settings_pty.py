@@ -48,7 +48,7 @@ def _complete_frames(trace, after):
 @unittest.skipUnless(sys.platform == "linux", "requires the Linux controlling PTY fixture")
 class DeckSettingsPtyTests(unittest.IsolatedAsyncioTestCase):
     @asynccontextmanager
-    async def production(self, peer, name, *, width=77, height=30, ascii_mode=False):
+    async def production(self, peer, name, *, width=77, height=30, ascii_mode=False, connections=1):
         with TemporaryDirectory() as temp:
             trace = Path(temp) / "deck.jsonl"
             try:
@@ -69,13 +69,13 @@ class DeckSettingsPtyTests(unittest.IsolatedAsyncioTestCase):
                     self.assertFalse(session.fallback)
                     self.assertIn(EXIT_SCREEN, session.output)
                     await asyncio.wait_for(peer.closed.wait(), WAIT)
-                    self.assertEqual(peer.connections, 1)
+                    self.assertEqual(peer.connections, connections)
                     peer.assert_read_only(self)
                     self.assertEqual([rpc["method"] for rpc in peer.receipts
                                       if rpc["method"] != "server.gcode_store"], [
                         "server.websocket.id", "server.info", "printer.objects.list",
                         "printer.info", "printer.objects.subscribe",
-                    ])
+                    ] * connections)
             finally:
                 keep_trace(trace, name)
 
@@ -110,6 +110,80 @@ class DeckSettingsPtyTests(unittest.IsolatedAsyncioTestCase):
         session.resize(width, height)
         return await self.frame(session, trace, lambda writes: _text(writes, marker),
                                 after=after, label=f"{width}x{height} {marker}")
+
+    async def test_instrument_editor_cancel_all_hidden_restore_and_reset_at_minimum(self):
+        peer = DeckPeer(1)
+        async with self.production(peer, "u1c-minimum", width=31, height=15, ascii_mode=True) as (session, trace):
+            await self.frame(session, trace, lambda writes: _text(writes, "1/1 entities")
+                             or _text(writes, "i Instruments"), label="instrument shortcut")
+            await self.press(session, trace, b"l2\r", "Layout 2x2 > 1x1")
+            await self.press(session, trace, b"i", "INSTRUMENTS", "1/1 Present Shown",
+                             "Enter Apply  Esc Cancel")
+            await self.press(session, trace, b"px", "1/1 Present Hidden Pinned")
+            await self.press(session, trace, b"?", "INSTRUMENT KEYS", "r Reset all Deck settings")
+            await self.press(session, trace, b"\x1b", "1/1 Present Hidden Pinned")
+            await self.press(session, trace, b"\x1b", "Layout 2x2 > 1x1", " extruder ")
+
+            await self.press(session, trace, b"ipx\r", "All instruments hidden", "i Restore or reset")
+            await self.press(session, trace, b"i", "1/1 Present Hidden Pinned", "p Unpin  x Show")
+            await self.resize(session, trace, 77, 30, "1/1 Present Hidden Pinned")
+            await self.resize(session, trace, 31, 15, "1/1 Present Hidden Pinned")
+            await self.press(session, trace, b"x\r", "Layout 2x2 > 1x1", " extruder ")
+            await self.press(session, trace, b"ip", "1/1 Present Shown", "p Pin  x Hide")
+            await self.press(session, trace, b"r\r", "Auto 3x2 > 1x1", " extruder ")
+            await self.press(session, trace, b"i", "1/1 Present Shown", "p Pin  x Hide")
+
+    async def test_fan_order_visibility_and_scope_across_compact_and_wide(self):
+        peer = DeckPeer(7)
+        fan = "fan_generic circulation"
+        peer.objects.append(fan)
+        async with self.production(peer, "u1c-fan", width=68, height=20) as (session, trace):
+            await self.frame(session, trace, lambda writes: _text(writes, "1–3/8 entities"),
+                             label="wide Deck with fan")
+            await self.press(session, trace, b"i[", "8/8 Present Shown", fan)
+            await self.press(session, trace, b"p", "Pin available thermal only")
+            await self.press(session, trace, b"-------", "1/8 Present Shown", fan)
+            await self.press(session, trace, b"\r", " fan_generic", "1–3/8 entities")
+            await self.resize(session, trace, 40, 20, "Auto 3x2 > 1x1")
+            await self.press(session, trace, b"if", "INSTRUMENTS")
+            await self.press(session, trace, b"[x\r", "Auto 3x2 > 1x1")
+            await self.resize(session, trace, 77, 30, "1–6/7 entities")
+            await self.press(session, trace, b"f", "SCOPE 1/7")
+            await self.press(session, trace, b"d", "1–6/7 entities")
+            await self.press(session, trace, b"i[x", "1/8 Present Shown", fan)
+            await self.press(session, trace, b"\r", "1–6/8 entities", " fan_generic")
+
+    async def test_limited_discovery_wraps_full_distinct_ids_at_minimum(self):
+        peer = ViewsPeer(count=0)
+        names = tuple("heater_generic " + "a" * 40 + letter + "z" * 40 for letter in "AB")
+        peer.names = (*names, *(f"temperature_sensor sensor_{index:02d}" for index in range(31)))
+        peer.objects[:0] = peer.names
+        async with self.production(peer, "u1c-limited", width=31, height=15) as (session, trace):
+            await self.frame(session, trace, lambda writes: _text(writes, "LIMITED"), label="capped discovery")
+            for keys, index in ((b"i", 0), (b"]", 1)):
+                name = names[index]
+                frame = await self.press(session, trace, keys, "INSTRUMENTS / LIMITED",
+                                         f"{index + 1}/32 Present Shown", name[54:81])
+                chunks = [row["text"] for row in frame if row["column"] == 2 and 5 <= row["row"] <= 8]
+                self.assertEqual("".join(chunks), name)
+            await self.press(session, trace, b"x\r", "LIMITED", "Auto 3x2 > 1x1")
+            await self.press(session, trace, b"i]", "2/32 Present Hidden", names[1][54:81])
+
+    async def test_applied_preferences_survive_reconnect_with_reordered_discovery(self):
+        peer = DeckPeer(8)
+        async with self.production(peer, "u1c-reconnect", connections=2) as (session, trace):
+            await self.frame(session, trace, lambda writes: len(_titles(writes, peer.names)) == 6,
+                             label="initial panes")
+            await self.press(session, trace, b"i]p]]x\r", "1–6/7 entities")
+            peer.objects.reverse()
+            peer.subscribed.clear()
+            session.mark("close synthetic socket and reverse discovery order")
+            await peer.socket.close()
+            await peer.ready()
+            await self.press(session, trace, b"i", "2/8 Present Shown", "extruder")
+            await self.press(session, trace, b"[", "1/8 Present Shown Pinned", "extruder1")
+            await self.press(session, trace, b"]]", "3/8 Present Hidden", "extruder2")
+            await self.press(session, trace, b"\x1b", "1–6/7 entities")
 
     async def test_layout_settings_apply_cancel_and_restore_auto(self):
         peer = DeckPeer(8)

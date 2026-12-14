@@ -89,6 +89,7 @@ Credential masking occurs in upstream normalization before clipping.
 | --- | --- |
 | `d` / `f` / `j` | Deck / focused scope / job and link detail |
 | `l` in Deck | Open in-session Deck layout settings |
+| `i` in Deck | Open in-session instrument settings |
 | `1`–`3`, arrows, `[` and `]` | Select one of the first three instruments, step through instruments across Deck pages, or navigate the current view |
 | `s` / Space | Change scale / hold the current snapshot for inspection |
 | `o` / `c` | Observation timeline / live responses |
@@ -101,7 +102,25 @@ Deck layout settings show the proposed grid and what fits the current
 terminal. Press `1`–`3` to set the column count, `r` to toggle one or two
 rows, and `a` to select Auto. Enter applies the pending choice and
 returns to Deck. Esc discards the choice and returns to Deck. Settings
-apply to the current workbench session.
+apply to the current workbench session. Auto changes only the grid.
+
+Instrument settings show one full object ID at a time, with its
+position, availability, visibility and pin state. Press arrows or
+`[` / `]` to choose an instrument, `-` / `+` to move it earlier or
+later within its pin group, `p` to toggle its thermal pin, or `x` to
+hide or restore it. Fans can be moved, hidden and restored. Missing
+instruments with saved preferences remain editable. Press `r` to
+stage a full reset of the grid, order, pins and hidden set. Enter
+applies all pending changes and Esc discards them. Use `?` for help.
+
+Pins precede ordinary instruments and continue onto later pages when
+needed. Hiding an instrument retains its saved position and pin.
+Hiding the focused instrument moves focus to the first remaining
+eligible instrument. Restoring an instrument preserves the current
+focus, or supplies one when the Deck was empty. If all instruments are
+hidden, reopen instrument settings to restore them or reset the Deck.
+The editor reports when a change would exceed 32 preferred identities,
+including saved preferences for missing instruments.
 
 Observation starts in metadata-only mode. The timeline distinguishes
 live responses, inferred commands recovered from history, continuity
