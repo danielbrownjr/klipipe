@@ -183,7 +183,7 @@ class ShellPty:
         return observed
 
     def drain(self):
-        while True:
+        while self.master is not None:
             try:
                 data = os.read(self.master, 65536)
             except BlockingIOError:
@@ -200,7 +200,7 @@ class ShellPty:
     async def wait_output(self, marker, timeout=WAIT, *, start=0):
         deadline = time.monotonic() + timeout
         while marker not in self.drain()[start:]:
-            if time.monotonic() >= deadline or self.process.returncode is not None:
+            if self.master is None or time.monotonic() >= deadline or self.process.returncode is not None:
                 raise AssertionError(f"{marker!r} absent from PTY output {bytes(self.output[-400:])!r}")
             await asyncio.sleep(.005)
         return bytes(self.output)
@@ -210,6 +210,8 @@ class ShellPty:
         self.timeline.append({"stage": "stimulus", "monotonic": self.stimulus_at, "value": stimulus})
 
     def send(self, data):
+        if self.master is None:
+            raise RuntimeError("PTY master is closed")
         if os.write(self.master, data) != len(data):
             raise AssertionError("PTY input was partially written")
 
@@ -221,14 +223,26 @@ class ShellPty:
         self.mark(signal.Signals(signum).name)
         os.kill(self.pid, signum)
 
+    def close_master(self):
+        fd, self.master = self.master, None
+        if fd is not None:
+            os.close(fd)
+
     async def reap_darwin_pressure_owner(self):
         # The foreground command has exited and the owner has read its modes.
         # Darwin can wait for tty output before revoking the controlling terminal.
         directory = os.getenv("KLIP_WORKBENCH_SHELL_EVIDENCE")
-        if directory:
-            path = Path(directory) / f"foreground-before-teardown-{self.pid}.json"
-            with path.open("x", encoding="utf-8") as receipt:
+        base = Path(directory) if directory else None
+        identity = {}
+        if base is not None:
+            base.mkdir(parents=True, exist_ok=True)
+            commit, tree = subprocess.check_output(
+                ["git", "rev-parse", "HEAD", "HEAD^{tree}"], cwd=REPOSITORY, text=True,
+            ).splitlines()
+            identity = {"candidate": commit, "tree": tree, "supplemental": True}
+            with (base / f"foreground-before-teardown-{self.pid}.json").open("x", encoding="utf-8") as receipt:
                 json.dump({
+                    **identity,
                     "foreground_exit_observed": self.exited_at,
                     "signal_or_quit_at": self.stimulus_at,
                     "restoration_observed": self.restored_at,
@@ -241,22 +255,47 @@ class ShellPty:
                     "transcript_bytes": len(self.output),
                 }, receipt)
         start = time.monotonic()
-        while self.process.returncode is None and time.monotonic() - start < .5:
-            try:
-                os.read(self.master, 65536)
-            except BlockingIOError:
-                pass
-            except OSError as error:
-                if error.errno != errno.EIO:
-                    raise
-                break
-            await asyncio.sleep(.005)
-        if self.process.returncode is None:
-            fd, self.master = self.master, None
-            os.close(fd)
-        result = await asyncio.wait_for(self.process.wait(), max(0, start + 2 - time.monotonic()))
-        if result != self.returncode:
-            raise AssertionError("PTY session owner exited differently from its foreground receipt")
+        teardown = {
+            **identity, "drain_started_at": start, "discarded_bytes": 0,
+            "master_closure": "retained-for-fixture-cleanup",
+            "supervisor_reaped_at": None, "supervisor_status": None,
+        }
+        try:
+            while self.master is not None and self.process.returncode is None and time.monotonic() - start < .5:
+                try:
+                    data = os.read(self.master, 65536)
+                    if not data:
+                        break
+                    teardown["discarded_bytes"] += len(data)
+                except BlockingIOError:
+                    pass
+                except OSError as error:
+                    if error.errno != errno.EIO:
+                        raise
+                    break
+                await asyncio.sleep(.005)
+            teardown["drain_finished_at"] = time.monotonic()
+            if self.process.returncode is None and self.master is not None:
+                teardown["master_close_started_at"] = time.monotonic()
+                teardown["master_closure"] = "close-attempt-failed"
+                self.close_master()
+                teardown["master_close_finished_at"] = time.monotonic()
+                teardown["master_closure"] = "closed-for-reap"
+            elif self.master is None:
+                teardown["master_closure"] = "already-closed"
+            result = await asyncio.wait_for(self.process.wait(), max(0, start + 2 - time.monotonic()))
+            teardown.update(supervisor_reaped_at=time.monotonic(), supervisor_status=result)
+            if result != self.returncode:
+                raise AssertionError("PTY session owner exited differently from its foreground receipt")
+        except BaseException as error:
+            teardown["error"] = type(error).__name__
+            raise
+        finally:
+            teardown.setdefault("drain_finished_at", time.monotonic())
+            teardown["drain_elapsed_seconds"] = teardown["drain_finished_at"] - start
+            if base is not None:
+                with (base / f"supervisor-teardown-{self.pid}.json").open("x", encoding="utf-8") as receipt:
+                    json.dump(teardown, receipt)
 
     async def finish(self, read=True, timeout=WAIT):
         if self.returncode is not None:
@@ -341,11 +380,13 @@ async def terminal(url, *, width=80, height=24, mode="normal", term="xterm-256co
     # Honor the caller's import environment. Installed qualification starts
     # with PYTHONPATH unset and must exercise the installed runtime in children.
     env["PYTHONUNBUFFERED"] = "1"
-    master, slave = pty.openpty()
-    reader_fd, writer_fd = os.pipe()
-    read_pipe = os.fdopen(reader_fd, "rb", buffering=0)
+    master = slave = reader_fd = writer_fd = read_pipe = None
     process = session = report_transport = None
     try:
+        master, slave = pty.openpty()
+        reader_fd, writer_fd = os.pipe()
+        read_pipe = os.fdopen(reader_fd, "rb", buffering=0)
+        reader_fd = None
         os.set_blocking(master, False)
         set_size(slave, width, height)
         baseline = termios.tcgetattr(slave)
@@ -371,6 +412,7 @@ async def terminal(url, *, width=80, height=24, mode="normal", term="xterm-256co
         writer_fd = None
         first = json.loads(await asyncio.wait_for(reports.readline(), WAIT))
         session = ShellPty(process, master, slave, reports, first, term, width, height)
+        master = None  # ShellPty now owns the master descriptor.
         yield session
     finally:
         try:
@@ -379,11 +421,11 @@ async def terminal(url, *, width=80, height=24, mode="normal", term="xterm-256co
             if process is not None and process.returncode is None:
                 if session is not None:
                     session.fallback = True
+                    with suppress(termios.error):
+                        session.sample("before_fixture_kill")
+                    with suppress(ProcessLookupError):
+                        os.killpg(session.pid, signal.SIGKILL)
                     if session.returncode is None:
-                        with suppress(termios.error):
-                            session.sample("before_fixture_kill")
-                        with suppress(ProcessLookupError):
-                            os.killpg(session.pid, signal.SIGKILL)
                         with suppress(TimeoutError, ValueError):
                             await session.finish(timeout=2)
                 if process.returncode is None:
@@ -396,11 +438,16 @@ async def terminal(url, *, width=80, height=24, mode="normal", term="xterm-256co
             try:
                 if report_transport is not None:
                     report_transport.close()
-                else:
+                elif read_pipe is not None:
                     read_pipe.close()
+                elif reader_fd is not None:
+                    os.close(reader_fd)
             finally:
                 try:
-                    if session is None or session.master is not None:
+                    if session is not None:
+                        session.close_master()
+                    elif master is not None:
                         os.close(master)
                 finally:
-                    os.close(slave)
+                    if slave is not None:
+                        os.close(slave)
