@@ -4,6 +4,7 @@ import os
 
 from ...interactive_terminal import cell_width
 from ...terminal import render_console_text
+from .._viewport import MAX_COLS, MAX_ROWS
 from ..normalize import TEXT_LIMIT
 
 
@@ -18,10 +19,6 @@ _ASCII = str.maketrans({
     "—": "-", "–": "-", "◇": "*", "·": ".", "↗": "T", "°": "", "↑": "^",
     "↓": "v", "×": "x", "…": "~", "─": "-", "│": "|",
 })
-# A terminal can announce an arbitrary geometry. Limit view work without
-# changing its actual size. The viewport includes all qualified sizes.
-MAX_COLS = 512
-MAX_ROWS = 128
 
 
 def cells(text: str) -> int:

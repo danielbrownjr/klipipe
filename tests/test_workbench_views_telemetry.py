@@ -8,9 +8,10 @@ from klipipe.workbench.normalize import normalize_field
 from klipipe.workbench.provider import GenericMoonrakerProvider
 from klipipe.workbench.state import StateStore
 from klipipe.workbench.ui import graphs
+from klipipe.workbench.ui.deck_layout import LayoutPreferences, resolve_deck
 from klipipe.workbench.ui.screen import Screen, cells, clip
 from klipipe.workbench.ui.telemetry import (
-    PANELS, PanelSpec, connection_text, deck_entities, draw_deck, draw_job, draw_scope, field_text,
+    PANELS, PanelSpec, connection_text, draw_deck, draw_job, draw_scope, field_text,
     select_panels,
 )
 
@@ -161,12 +162,14 @@ class GenericTelemetryViewsTests(unittest.TestCase):
             status["fan_generic case"] = {"speed": .4, "rpm": 988}
             publish(store, provider, generation, capabilities, status, baseline=True)
             snap = store.snapshot()
-            self.assertEqual(len(deck_entities(snap)), count)
+            self.assertEqual(len(snap.entities), count)
             for columns, rows in sizes:
                 with self.subTest(count=count, size=(columns, rows)):
                     window = RecordingWindow(rows, columns)
                     screen = Screen(window, RecordingColors())
-                    draw_deck(screen, snap, now=15, channel=max(0, count - 1))
+                    selected = snap.entities[-1].object_id if count else None
+                    layout = resolve_deck(LayoutPreferences(), columns, rows, snap.entities, selected)
+                    draw_deck(screen, snap, now=15, layout=layout, layout_status="Auto 3x2")
                     output = window.transcript()
                     if count == 0:
                         self.assertIn("No generic telemetry", output)
@@ -176,6 +179,49 @@ class GenericTelemetryViewsTests(unittest.TestCase):
                         self.assertIn("LIMITED", output)
                     else:
                         self.assertIn(objects[-1], output)
+
+    def test_automatic_threshold_keeps_titles_panes_and_deck_status_in_bounds(self):
+        provider = GenericMoonrakerProvider()
+        objects = tuple(f"extruder{number}" for number in range(7)) + ("print_stats",)
+        store, generation, capabilities = start_store(provider, objects)
+        publish(store, provider, generation, capabilities, STATUS, baseline=True)
+        snap = store.snapshot()
+        for columns, rows, pane_count in ((77, 30, 6), (76, 30, 3), (77, 29, 3)):
+            for ascii_mode in (False, True):
+                with self.subTest(columns=columns, rows=rows, ascii_mode=ascii_mode):
+                    window = RecordingWindow(rows, columns)
+                    screen = Screen(window, RecordingColors(), ascii_mode=ascii_mode)
+                    layout = resolve_deck(LayoutPreferences(), columns, rows, snap.entities)
+                    status = "Auto 3x2" if pane_count == 6 else "Auto 3x2 > 3x1 (fit)"
+                    draw_deck(screen, snap, now=15, layout=layout, layout_status=status)
+                    self.assertEqual(len(layout.panes), pane_count)
+                    written = [(y, x, text) for y, x, text, _ in window.writes]
+                    for pane in layout.panes:
+                        self.assertIn((pane.rect.y, pane.rect.x + 2, f" {pane.entity_id} "),
+                                      written)
+                    self.assertNotIn(f" extruder{pane_count} ", window.transcript())
+                    labels = [(x, text) for y, x, text, _ in window.writes if y == 2]
+                    self.assertEqual(len(labels), 2)
+                    self.assertIn(status, labels[0][1])
+                    self.assertLessEqual(labels[0][0] + cells(labels[0][1]), labels[1][0])
+                    if pane_count == 6:
+                        for title in ("JOB / RUN", "LINK / KLIPPY", "OBSERVER / ACTIVITY"):
+                            self.assertTrue(any(y == layout.geometry.lower_band.y and text.strip() == title
+                                                for y, _, text, _ in window.writes))
+
+    def test_partial_pages_have_empty_slots_without_fake_measurements(self):
+        provider = GenericMoonrakerProvider()
+        store, generation, capabilities = start_store(provider, ("extruder",))
+        publish(store, provider, generation, capabilities, STATUS, baseline=True)
+        snap = store.snapshot()
+        window = RecordingWindow(30, 77)
+        screen = Screen(window, RecordingColors())
+        layout = resolve_deck(LayoutPreferences(), 77, 30, snap.entities)
+        draw_deck(screen, snap, now=15, layout=layout, layout_status="Auto 3x2")
+        output = window.transcript()
+        self.assertIn("61.0°C", output)
+        self.assertEqual(output.count("No more entities"), 5)
+        self.assertNotIn("No generic telemetry", output)
 
     def test_source_and_availability_distinctions_and_generic_only_u1_panels(self):
         provider = GenericMoonrakerProvider()
@@ -192,12 +238,15 @@ class GenericTelemetryViewsTests(unittest.TestCase):
         for unsupported in ("exception_manager", "machine_state_manager", "CPU", "RAM", "T1"):
             self.assertNotIn(unsupported, output)
         window.writes.clear()
-        draw_scope(screen, store.snapshot(), now=18, channel=0)
+        snap = store.snapshot()
+        draw_scope(screen, snap, now=18,
+                   layout=resolve_deck(LayoutPreferences(), 120, 36, snap.entities, "extruder"))
         self.assertIn("61.0°C", window.transcript())
         self.assertNotIn("FAULT", window.transcript())
         screen.resize()
         window.writes.clear()
-        draw_scope(screen, store.snapshot(), now=18, channel=3)
+        draw_scope(screen, snap, now=18,
+                   layout=resolve_deck(LayoutPreferences(), 120, 36, snap.entities, "extruder3"))
         self.assertIn("MALFORMED", window.transcript())
 
     def test_unsupported_and_limited_capabilities_compose_deterministically(self):
@@ -225,7 +274,8 @@ class GenericTelemetryViewsTests(unittest.TestCase):
         store.set_connection(generation, ConnectionState.LINK_UNHEALTHY)
         window = RecordingWindow(16, 32)
         screen = Screen(window, RecordingColors())
-        draw_scope(screen, store.snapshot(), now=18)
+        snap = store.snapshot()
+        draw_scope(screen, snap, now=18, layout=resolve_deck(LayoutPreferences(), 32, 16, snap.entities))
         self.assertIn("STALE -22.0°C", window.transcript())
         self.assertIn("STALE G1.1 · 7s", window.transcript())
         shutdown = store.set_klippy(generation, KlippyState.SHUTDOWN)
@@ -235,7 +285,8 @@ class GenericTelemetryViewsTests(unittest.TestCase):
         publish(store, provider, ready, capabilities, {"extruder": {"temperature": 2_000}}, at=19,
                 baseline=True)
         window.writes.clear()
-        draw_scope(screen, store.snapshot(), now=20)
+        snap = store.snapshot()
+        draw_scope(screen, snap, now=20, layout=resolve_deck(LayoutPreferences(), 32, 16, snap.entities))
         self.assertIn("2000.0°C", window.transcript())
         self.assertIn("1 earlier samples excluded", window.transcript())
         self.assertNotIn("-22.0", window.transcript())
