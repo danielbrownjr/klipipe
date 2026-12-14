@@ -123,7 +123,16 @@ class WorkbenchShutdownTests(unittest.IsolatedAsyncioTestCase):
                     before_signal = None
                     release_output_size = None
                     if hold_close:
-                        await asyncio.wait_for(peer.socket.close_reply_held.wait(), .75)
+                        loop = asyncio.get_running_loop()
+                        drain = sys.platform == "darwin"
+                        if drain:
+                            # A full output queue can block curses before it reads q.
+                            loop.add_reader(session.master, session.drain)
+                        try:
+                            await asyncio.wait_for(peer.socket.close_reply_held.wait(), .75)
+                        finally:
+                            if drain:
+                                loop.remove_reader(session.master)
                     if stall_worker:
                         await session.wait_output(EXIT_SCREEN, timeout=.75, start=start)
                         await until(lambda: event(trace, "terminal-release"), timeout=.75)
@@ -168,8 +177,7 @@ class WorkbenchShutdownTests(unittest.IsolatedAsyncioTestCase):
                     releases = [row for row in records if row["event"] == "terminal-release"]
                     self.assertEqual(len(releases), 1)
                     self.assertFalse(releases[0]["owns_modes"])
-                    if sys.platform != "darwin":
-                        self.assertTrue(releases[0]["result"])
+                    self.assertTrue(releases[0]["result"])
                     restores = [row for row in records if row["event"] == "terminal-restore"]
                     self.assertTrue(restores)
                     for observation in restores:

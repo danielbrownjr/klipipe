@@ -221,6 +221,43 @@ class ShellPty:
         self.mark(signal.Signals(signum).name)
         os.kill(self.pid, signum)
 
+    async def reap_darwin_pressure_owner(self):
+        # The foreground command has exited and the owner has read its modes.
+        # Darwin can wait for tty output before revoking the controlling terminal.
+        directory = os.getenv("KLIP_WORKBENCH_SHELL_EVIDENCE")
+        if directory:
+            path = Path(directory) / f"foreground-before-teardown-{self.pid}.json"
+            with path.open("x", encoding="utf-8") as receipt:
+                json.dump({
+                    "foreground_exit_observed": self.exited_at,
+                    "signal_or_quit_at": self.stimulus_at,
+                    "restoration_observed": self.restored_at,
+                    "returncode": self.returncode,
+                    "raw": repr(self.raw_after),
+                    "settled": repr(self.after),
+                    "baseline": repr(self.baseline),
+                    "settled_exact": self.after == self.baseline,
+                    "output_reader_withheld": True,
+                    "transcript_bytes": len(self.output),
+                }, receipt)
+        start = time.monotonic()
+        while self.process.returncode is None and time.monotonic() - start < .5:
+            try:
+                os.read(self.master, 65536)
+            except BlockingIOError:
+                pass
+            except OSError as error:
+                if error.errno != errno.EIO:
+                    raise
+                break
+            await asyncio.sleep(.005)
+        if self.process.returncode is None:
+            fd, self.master = self.master, None
+            os.close(fd)
+        result = await asyncio.wait_for(self.process.wait(), max(0, start + 2 - time.monotonic()))
+        if result != self.returncode:
+            raise AssertionError("PTY session owner exited differently from its foreground receipt")
+
     async def finish(self, read=True, timeout=WAIT):
         if self.returncode is not None:
             return self.returncode
@@ -244,9 +281,12 @@ class ShellPty:
             self.after = ast.literal_eval(report["modes"])
             if self.stimulus_at is not None and self.restored_at is None and self.after == self.baseline:
                 self.restored_at = self.exited_at
-            if read:
-                self.drain()
-            await asyncio.wait_for(self.process.wait(), max(.01, deadline - time.monotonic()))
+            if sys.platform == "darwin" and not read:
+                await self.reap_darwin_pressure_owner()
+            else:
+                if read:
+                    self.drain()
+                await asyncio.wait_for(self.process.wait(), max(.01, deadline - time.monotonic()))
             return self.returncode
         finally:
             if not reported.done():
@@ -333,26 +373,34 @@ async def terminal(url, *, width=80, height=24, mode="normal", term="xterm-256co
         session = ShellPty(process, master, slave, reports, first, term, width, height)
         yield session
     finally:
-        if writer_fd is not None:
-            os.close(writer_fd)
-        if process is not None and process.returncode is None:
-            if session is not None:
-                session.fallback = True
-                with suppress(termios.error):
-                    session.sample("before_fixture_kill")
-                with suppress(ProcessLookupError):
-                    os.killpg(session.pid, signal.SIGKILL)
-                with suppress(TimeoutError, ValueError):
-                    await session.finish(timeout=2)
-            if process.returncode is None:
-                with suppress(ProcessLookupError):
-                    process.kill()
-                await asyncio.wait_for(process.wait(), 2)
-        if session is not None and evidence_name:
-            session.evidence(evidence_name, peer=peer)
-        if report_transport is not None:
-            report_transport.close()
-        else:
-            read_pipe.close()
-        os.close(master)
-        os.close(slave)
+        try:
+            if writer_fd is not None:
+                os.close(writer_fd)
+            if process is not None and process.returncode is None:
+                if session is not None:
+                    session.fallback = True
+                    if session.returncode is None:
+                        with suppress(termios.error):
+                            session.sample("before_fixture_kill")
+                        with suppress(ProcessLookupError):
+                            os.killpg(session.pid, signal.SIGKILL)
+                        with suppress(TimeoutError, ValueError):
+                            await session.finish(timeout=2)
+                if process.returncode is None:
+                    with suppress(ProcessLookupError):
+                        process.kill()
+                    await asyncio.wait_for(process.wait(), 2)
+            if session is not None and evidence_name:
+                session.evidence(evidence_name, peer=peer)
+        finally:
+            try:
+                if report_transport is not None:
+                    report_transport.close()
+                else:
+                    read_pipe.close()
+            finally:
+                try:
+                    if session is None or session.master is not None:
+                        os.close(master)
+                finally:
+                    os.close(slave)
