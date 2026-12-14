@@ -37,7 +37,7 @@ class Grid:
             raise ValueError("deck grid requires 1 to 3 columns and 1 to 2 rows")
 
 
-_DEFAULT_GRID = Grid(3, 2)
+AUTO_GRID = Grid(3, 2)
 _COMPACT_GRID = Grid(1, 1)
 
 
@@ -161,7 +161,7 @@ def resolve_geometry(columns: int, rows: int, preferred: Grid | None = None) -> 
         return DeckGeometry(columns, rows, _COMPACT_GRID, (scope,), summary=summary,
                             fallback=FallbackReason.COMPACT)
 
-    grid = _DEFAULT_GRID if preferred is None else preferred
+    grid = AUTO_GRID if preferred is None else preferred
     lower_height = lower_band_height(rows)
     scope_height = body_height - lower_height
     fallback = None

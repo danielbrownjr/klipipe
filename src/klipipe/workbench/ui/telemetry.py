@@ -4,47 +4,16 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from math import ceil
 
-from .._model import MAX_ENTITIES, MAX_SAMPLES, ConnectionState, EntityKind, FieldState
+from .._model import MAX_SAMPLES, EntityKind, FieldState
 from ..state import Snapshot
-from .deck_layout import MIN_WIDE_DECK, MIN_WIDE_ROWS, compact_scope_height, lower_band_height, segments
+from .deck_layout import MIN_WIDE_DECK, DeckLayout, Rect, segments
 from .graphs import braille, number, spark, target_row, thermal_range
 from .screen import Screen, cells
 
 
-_WIDE_SCOPES = 3
 _THERMAL_RANGE = (-273.15, 2_000)
 _PRESENT = {FieldState.REPORTED, FieldState.DERIVED, FieldState.STALE}
 _CURRENT = {FieldState.REPORTED, FieldState.DERIVED}
-
-
-def thermal_entities(snapshot):
-    return tuple(entity for entity in snapshot.entities[:MAX_ENTITIES] if entity.kind is not EntityKind.FAN)
-
-
-def deck_entities(snapshot):
-    """Thermal scopes first, then fans. Preserve discovery order within each."""
-    return thermal_entities(snapshot) + tuple(
-        entity for entity in snapshot.entities[:MAX_ENTITIES] if entity.kind is EntityKind.FAN
-    )
-
-
-def _summary_page(entities, selected, rows):
-    per_page = max(1, rows - 1)
-    start = selected // per_page * per_page
-    return start, entities[start:start + per_page]
-
-
-def visible_deck_entities(width, height, entities, selected):
-    """Return the measurements and thermal histories drawn by the current deck page."""
-    if not entities:
-        return (), ()
-    if width < MIN_WIDE_DECK or height < MIN_WIDE_ROWS:
-        _, readings = _summary_page(entities, selected, height - compact_scope_height(height) - 5)
-        scopes = entities[selected:selected + 1]
-    else:
-        first = selected // _WIDE_SCOPES * _WIDE_SCOPES
-        scopes = readings = entities[first:first + _WIDE_SCOPES]
-    return readings, tuple(row for row in scopes if row.kind is not EntityKind.FAN)
 
 
 def connection_text(snapshot):
@@ -214,20 +183,22 @@ def _draw_measurement(screen, snapshot, entity, y, x, h, w, *, now, autoscale, a
         _scope(screen, snapshot, entity, y, x, h, w, now=now, autoscale=autoscale, active=active)
 
 
-def _summary(screen, snapshot, entities, selected, y, rows):
-    if rows <= 0:
-        return
-    start, visible = _summary_page(entities, selected, rows)
-    for offset, entity in enumerate(visible):
+def _summary(screen, snapshot, entities, layout: DeckLayout, rect: Rect):
+    for offset, object_id in enumerate(layout.summary_ids):
+        entity = entities[object_id]
         is_fan = entity.kind is EntityKind.FAN
         field = snapshot.field(entity.object_id, "speed" if is_fan else "temperature")
         reading = field_text(field, _percent if is_fan else _temperature)
-        label_width = max(8, screen.w - 8 - min(cells(reading), 18))
-        mark = ">" if start + offset == selected else " "
-        screen.put(y + offset, 1, f"{mark} {entity.label}", "accent" if mark == ">" else "dim", label_width)
-        screen.right(y + offset, screen.w - 2, reading, "type", label_width + 1)
+        label_width = max(8, rect.width - 8 - min(cells(reading), 18))
+        selected = object_id == layout.selected_id
+        mark = ">" if selected else " "
+        y = rect.y + offset
+        screen.put(y, rect.x + 1, f"{mark} {entity.label}", "accent" if selected else "dim", label_width)
+        screen.right(y, rect.x + rect.width - 2, reading, "type", rect.x + label_width + 1)
     limited = " · LIMITED" if snapshot.capabilities and snapshot.capabilities.limited else ""
-    screen.put(y + rows - 1, 2, f"{selected + 1}/{len(entities)} entities{limited}", "dim", screen.w - 4)
+    index = layout.ordered_ids.index(layout.selected_id) + 1
+    screen.put(rect.y + rect.height - 1, rect.x + 2,
+               f"{index}/{len(layout.ordered_ids)} entities{limited}", "dim", rect.width - 4)
 
 
 @dataclass(frozen=True, slots=True)
@@ -342,10 +313,15 @@ def select_panels(snapshot, columns, rows, *, registry=PANELS):
     )
 
 
-def _empty_deck(screen, snapshot, now):
-    h, w = screen.h - 5, screen.w
+def _empty_deck(screen, snapshot, now, rows, columns):
+    h, w = rows - 5, columns
     screen.panel(3, 0, h, w, "THERMAL / STATUS")
-    label = "No generic telemetry discovered" if snapshot.capabilities else "Waiting for telemetry discovery"
+    if snapshot.entities:
+        label = "No visible instruments"
+    elif snapshot.capabilities:
+        label = "No generic telemetry discovered"
+    else:
+        label = "Waiting for telemetry discovery"
     screen.put(4, 2, label, "dim", w - 4)
     if snapshot.capabilities and snapshot.capabilities.limited:
         screen.right(3, w - 2, " LIMITED ", "warn", floor=23)
@@ -353,59 +329,66 @@ def _empty_deck(screen, snapshot, now):
         screen.put(offset, 2, f"{title} {value}", "type", w - 4)
 
 
-def draw_deck(screen: Screen, snapshot: Snapshot, *, now: float, channel=0, autoscale=True, activity=None):
-    entities = deck_entities(snapshot)
-    if not entities:
-        _empty_deck(screen, snapshot, now)
+def _deck_header(screen, snapshot, layout, status):
+    width = layout.geometry.columns
+    page = ""
+    if layout.geometry.lower_band is not None and layout.page_index is not None:
+        first = layout.page_index * len(layout.panes)
+        count = len(layout.ordered_ids)
+        last = min(first + len(layout.panes), count)
+        limited = " · LIMITED" if snapshot.capabilities and snapshot.capabilities.limited else ""
+        page = f" {first + 1}–{last}/{count} entities{limited} "
+    right_start = width - 1 - cells(page)
+    screen.put(2, 1, f" {status} ", "target", width=right_start - 2)
+    if page:
+        screen.right(2, width - 1, page, "target", floor=right_start)
+
+
+def draw_deck(screen: Screen, snapshot: Snapshot, *, now: float, layout: DeckLayout,
+              layout_status: str, autoscale=True, activity=None):
+    geometry = layout.geometry
+    if geometry.grid is None:
         return
-    selected = channel % len(entities)
-    w, h = screen.w, screen.h
-    if w < MIN_WIDE_DECK or h < MIN_WIDE_ROWS:
-        scope_h = compact_scope_height(h)
-        _draw_measurement(screen, snapshot, entities[selected], 3, 0, scope_h, w,
-                          now=now, autoscale=autoscale, active=True)
-        y = 3 + scope_h
-        _summary(screen, snapshot, entities, selected, y, h - y - 2)
+    _deck_header(screen, snapshot, layout, layout_status)
+    if not layout.ordered_ids:
+        _empty_deck(screen, snapshot, now, geometry.rows, geometry.columns)
         return
 
-    lower_h = lower_band_height(h)
-    scope_h = h - lower_h - 5
-    first = selected // _WIDE_SCOPES * _WIDE_SCOPES
-    # Retain the three-scope visual hierarchy. Empty slots become an honest
-    # instruments index, even on machines with just one admitted sensor.
-    for index, (x, width) in enumerate(segments(w, _WIDE_SCOPES)):
-        position = first + index
-        if position < len(entities):
-            _draw_measurement(screen, snapshot, entities[position], 3, x, scope_h, width,
-                              now=now, autoscale=autoscale, active=position == selected)
+    entities = {entity.object_id: entity for entity in snapshot.entities}
+    for pane in layout.panes:
+        rect = pane.rect
+        if pane.entity_id is not None:
+            _draw_measurement(screen, snapshot, entities[pane.entity_id], rect.y, rect.x,
+                              rect.height, rect.width, now=now, autoscale=autoscale,
+                              active=pane.entity_id == layout.selected_id)
         else:
-            screen.panel(3, x, scope_h, width, "INSTRUMENTS")
-            screen.put(4, x + 2, "No further entities", "dim", width - 4)
-            if index == _WIDE_SCOPES - 1 and scope_h >= 5:
-                screen.put(5, x + 2, f"{len(entities)} admitted", "dim", width - 4)
-    visible = min(first + _WIDE_SCOPES, len(entities))
-    limited = " · LIMITED" if snapshot.capabilities and snapshot.capabilities.limited else ""
-    screen.right(2, w - 2, f" {first + 1}–{visible}/{len(entities)} entities{limited} ", "target")
-    y = 3 + scope_h
-    panels = select_panels(snapshot, (w - 2) // 3, lower_h)[:3]
-    for (x, width), panel in zip(segments(w, len(panels)), panels):
-        panel.render(screen, snapshot, now, y, x, lower_h, width, activity)
+            screen.panel(rect.y, rect.x, rect.height, rect.width, "INSTRUMENTS")
+            screen.put(rect.y + 1, rect.x + 2, "No more entities", "dim", rect.width - 4)
+    if geometry.summary is not None:
+        _summary(screen, snapshot, entities, layout, geometry.summary)
+    if geometry.lower_band is not None:
+        band = geometry.lower_band
+        panels = select_panels(snapshot, (band.width - 2) // 3, band.height)[:3]
+        for panel, (x, width) in zip(panels, segments(band.width, len(panels))):
+            panel.render(screen, snapshot, now, band.y, band.x + x, band.height, width, activity)
 
 
-def draw_scope(screen: Screen, snapshot: Snapshot, *, now: float, channel=0, autoscale=True):
-    entities = deck_entities(snapshot)
-    if not entities:
-        _empty_deck(screen, snapshot, now)
+def draw_scope(screen: Screen, snapshot: Snapshot, *, now: float, layout: DeckLayout, autoscale=True):
+    geometry = layout.geometry
+    if geometry.grid is None:
         return
-    index = channel % len(entities)
-    entity = entities[index]
-    h, w = screen.h, screen.w
+    h, w = geometry.rows, geometry.columns
+    if layout.selected_id is None:
+        _empty_deck(screen, snapshot, now, h, w)
+        return
+    index = layout.ordered_ids.index(layout.selected_id)
+    entity = next(entity for entity in snapshot.entities if entity.object_id == layout.selected_id)
     _draw_measurement(screen, snapshot, entity, 3, 0, h - 8, w, now=now,
                       autoscale=autoscale, active=True)
     units = "speed" if entity.kind is EntityKind.FAN else "temperature"
     field = snapshot.field(entity.object_id, units)
     limited = " · LIMITED" if snapshot.capabilities and snapshot.capabilities.limited else ""
-    screen.put(h - 5, 2, f"SCOPE {index + 1}/{len(entities)}{limited} · Field {age_text(field.age(now))}",
+    screen.put(h - 5, 2, f"SCOPE {index + 1}/{len(layout.ordered_ids)}{limited} · Field {age_text(field.age(now))}",
                "accent", w - 4)
     if entity.kind is not EntityKind.FAN:
         samples, generation, prior = _history(snapshot, entity)

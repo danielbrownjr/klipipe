@@ -38,7 +38,7 @@ def main():
                 return result
 
             def addstr(self, row, column, value, style):
-                if mode == "trust":
+                if mode in {"trust", "deck", "deck-ascii"}:
                     receipt("addstr", row=row, column=column, text=value)
                 return self.window.addstr(row, column, value, style)
 
@@ -57,10 +57,12 @@ def main():
 
         Terminal.acquire = acquire_window
         StateStore.apply = apply_update
-    if mode in {"trust", "rates"}:
+    if mode in {"trust", "rates", "deck", "deck-ascii"}:
         from klipipe.workbench.launcher import main as launcher
 
         options = ["--url", url, "--fps", fps]
+        if mode == "deck-ascii":
+            options.append("--ascii")
         if files:
             options += ["--afterimage", *files]
         return launcher(options)

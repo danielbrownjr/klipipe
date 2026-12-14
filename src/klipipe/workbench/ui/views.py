@@ -1,13 +1,14 @@
 """Ported PHASEGLASS navigation and read-only presentation."""
 
+from dataclasses import replace
 from enum import Enum
 from math import ceil
 
-from .._model import ConnectionState, FieldState
+from .._model import MAX_SAMPLES, ConnectionState, EntityKind, FieldState
 from ..events import EventKind
-from .deck_layout import MIN_WIDE_DECK, MIN_WIDE_ROWS, lower_band_height
+from .deck_layout import AUTO_GRID, FallbackReason, Grid, LayoutPreferences, resolve_deck, resolve_geometry
 from .screen import Screen, THEMES, cells
-from .telemetry import deck_entities, draw_deck, draw_job, draw_scope, visible_deck_entities
+from .telemetry import draw_deck, draw_job, draw_scope
 
 
 class Action(Enum):
@@ -71,6 +72,19 @@ def _fields_key(groups, now):
                  for name, fields in groups.items())
 
 
+def _grid_text(grid):
+    return f"{grid.columns}x{grid.rows}"
+
+
+def _effective_grid_text(geometry):
+    text = _grid_text(geometry.grid)
+    if geometry.fallback is FallbackReason.COMPACT:
+        return text + " (compact)"
+    if geometry.fallback is FallbackReason.REDUCED_GRID:
+        return text + " (fit)"
+    return text
+
+
 class Workbench:
     """One bounded presentation session with no network or command editor."""
 
@@ -82,7 +96,9 @@ class Workbench:
         self.comparison_error = error
         self.page = "deck"
         self.previous = "deck"
-        self.channel = 0
+        self.preferences = LayoutPreferences()
+        self.draft_grid = None
+        self.deck_selection = None
         self.autoscale = True
         self.disclosure_since = None
         self.filter = 0
@@ -94,7 +110,7 @@ class Workbench:
         self.diff_row = 0
         self.screen = None
 
-    def key(self, key, snapshot, now):
+    def key(self, key, snapshot, now, size):
         if self.page == "catalog" and self.editing:
             if key in (27, 10, 13, self.curses.KEY_ENTER):
                 self.editing = False
@@ -108,7 +124,13 @@ class Workbench:
             return None
         if key == ord("q"):
             return Action.QUIT
-        if key == ord("d"):
+        if self.page == "layout" and key not in (ord("?"), ord("h"), ord("t")):
+            self._layout_key(key)
+            return None
+        if key == ord("l") and self.page == "deck":
+            self.draft_grid = self.preferences.grid
+            self.page = "layout"
+        elif key == ord("d"):
             self.page = "deck"
         elif key == ord("f"):
             self.page = "deck" if self.page == "scope" else "scope"
@@ -148,14 +170,29 @@ class Workbench:
         elif key == ord(" ") and self.page in ("deck", "scope"):
             self.held = (snapshot, now) if self.held is None else None
         elif ord("1") <= key <= ord("3") and self.page in ("deck", "scope"):
-            size = len(deck_entities(self.shown(snapshot, now)[0]))
-            self.channel = min(max(0, size - 1), key - ord("1"))
+            ids = self.deck_layout(snapshot, size).ordered_ids
+            if ids:
+                self.deck_selection = ids[min(len(ids) - 1, key - ord("1"))]
         elif key in (self.curses.KEY_UP, self.curses.KEY_DOWN, ord("["), ord("]")):
             step = -1 if key in (self.curses.KEY_UP, ord("[")) else 1
-            self._move(step, snapshot, now)
+            self._move(step, snapshot, now, size)
         return None
 
-    def _move(self, step, snapshot, now):
+    def _layout_key(self, key):
+        grid = self.draft_grid or AUTO_GRID
+        if key in (10, 13, self.curses.KEY_ENTER):
+            self.preferences = replace(self.preferences, grid=self.draft_grid)
+            self.page = "deck"
+        elif key == 27:
+            self.page = "deck"
+        elif ord("1") <= key <= ord("3"):
+            self.draft_grid = Grid(key - ord("0"), grid.rows)
+        elif key == ord("r"):
+            self.draft_grid = Grid(grid.columns, 2 if grid.rows == 1 else 1)
+        elif key == ord("a"):
+            self.draft_grid = None
+
+    def _move(self, step, snapshot, now, size):
         if self.page in ("observer", "responses"):
             self.scroll = max(0, min(max(0, len(self.events(snapshot)) - 1), self.scroll - step))
         elif self.page == "catalog":
@@ -165,12 +202,19 @@ class Workbench:
         elif self.page == "afterimage" and self.comparison is not None:
             self.diff_row = (self.diff_row + step) % len(self.comparison.rows)
         elif self.page in ("deck", "scope"):
-            shown, _ = self.shown(snapshot, now)
-            count = len(deck_entities(shown))
-            self.channel = (self.channel + step) % count if count else 0
+            layout = self.deck_layout(snapshot, size)
+            ids = layout.ordered_ids
+            if ids:
+                self.deck_selection = ids[(ids.index(layout.selected_id) + step) % len(ids)]
 
     def shown(self, snapshot, now):
         return self.held if self.held is not None else (snapshot, now)
+
+    def deck_layout(self, snapshot, size):
+        if self.page in ("deck", "scope"):
+            shown = self.held[0] if self.held is not None else snapshot
+            return resolve_deck(self.preferences, *size, shown.entities, self.deck_selection)
+        return None
 
     def names(self, snapshot, now):
         catalog = snapshot.catalog
@@ -190,10 +234,10 @@ class Workbench:
                          or (e.observation and e.observation.event_type == "observation_gap"))
         return entries
 
-    def frame_key(self, snapshot, size, now, resumed_at):
+    def frame_key(self, snapshot, size, now, resumed_at, *, layout):
         """Compare visible state without using snapshot identity or receipt ticks."""
         shown, stamp = self.shown(snapshot, now)
-        width, height = size
+        _, height = size
         awaiting = resumed_at is not None and (
             snapshot.last_message_monotonic is None or snapshot.last_message_monotonic < resumed_at
         )
@@ -210,33 +254,42 @@ class Workbench:
             return (chrome, self.diff_row)
         if self.page == "help":
             return (chrome, self.previous)
+        if self.page == "layout":
+            return (chrome, self.draft_grid)
         if self.page == "job":
             return (chrome, self.scroll, _fields_key(snapshot.status, now), snapshot.retry_attempt,
                     _age(snapshot.connection_age(now)), snapshot.software_version)
 
-        entities = deck_entities(shown)
-        channel = self.channel % len(entities) if entities else 0
+        entities = {entity.object_id: entity for entity in shown.entities}
+        selected = layout.selected_id
+        ordered = layout.ordered_ids
         if self.page == "scope":
-            rows = graphs = entities[channel:channel + 1]
+            scope_ids = row_ids = (selected,) if selected is not None else ()
+            placement = ordered.index(selected) if selected is not None else None
         else:
-            rows, graphs = visible_deck_entities(width, height, entities, channel)
+            scope_ids = tuple(pane.entity_id for pane in layout.panes if pane.entity_id is not None)
+            row_ids = tuple(dict.fromkeys((*scope_ids, *layout.summary_ids)))
+            placement = (layout.panes, layout.summary_ids, layout.page_index,
+                         self._deck_status(layout.geometry))
+        rows = tuple(entities[object_id] for object_id in row_ids)
         values = _fields_key({e.object_id: e.fields for e in rows}, stamp)
         histories = tuple(tuple((s.generation, s.temperature, s.target)
-                                for s in shown.histories.get(e.object_id, ())[-240:]) for e in graphs)
+                                for s in shown.histories.get(object_id, ())[-MAX_SAMPLES:])
+                          for object_id in scope_ids if entities[object_id].kind is not EntityKind.FAN)
         limited = shown.capabilities is not None and shown.capabilities.limited
-        common = (chrome, channel, self.autoscale, shown.baseline_received, len(entities), limited,
+        common = (chrome, selected, placement, self.autoscale, shown.baseline_received, len(ordered), limited,
                   tuple((e.object_id, e.label, e.kind) for e in rows), values, histories)
-        if not entities:
+        if not ordered:
             return (common, shown.capabilities is not None, _age(shown.connection_age(stamp)),
                     shown.klippy, shown.connection, shown.software_version)
-        if self.page == "scope" or width < MIN_WIDE_DECK or height < MIN_WIDE_ROWS:
+        if self.page == "scope" or layout.geometry.lower_band is None:
             return common
-        lower_h = lower_band_height(height)
+        lower_h = layout.geometry.lower_band.height
         return (common, shown.capabilities, _fields_key(shown.status, stamp), _age(shown.connection_age(stamp)),
                 _retry(shown, stamp), shown.retry_attempt, shown.software_version,
                 self.disclosure_since, _event_window(shown.events, lower_h, False))
 
-    def render(self, window, snapshot, now, resumed_at, color_setup):
+    def render(self, window, snapshot, now, resumed_at, color_setup, *, layout):
         if self.screen is None:
             self.screen = Screen(window, self.curses, ascii_mode=self.ascii_mode, color_setup=color_setup)
         s = self.screen
@@ -247,9 +300,10 @@ class Workbench:
         if self.page == "deck":
             def activity(screen, y, x, height, width):
                 self._timeline(screen, shown, y, x, height, width, detailed=False)
-            draw_deck(s, shown, now=stamp, channel=self.channel, autoscale=self.autoscale, activity=activity)
+            draw_deck(s, shown, now=stamp, layout=layout, layout_status=self._deck_status(layout.geometry),
+                      autoscale=self.autoscale, activity=activity)
         elif self.page == "scope":
-            draw_scope(s, shown, now=stamp, channel=self.channel, autoscale=self.autoscale)
+            draw_scope(s, shown, now=stamp, layout=layout, autoscale=self.autoscale)
         elif self.page in ("observer", "responses"):
             self._timeline(s, snapshot, 3, 0, s.h - 5, s.w)
         elif self.page == "catalog":
@@ -260,7 +314,26 @@ class Workbench:
             draw_job(s, snapshot, now=now, offset=self.scroll)
         elif self.page == "help":
             self._help(s)
+        elif self.page == "layout":
+            self._layout_settings(s)
         self._footer(s)
+
+    def _deck_status(self, geometry):
+        grid = self.preferences.grid
+        preferred = grid or AUTO_GRID
+        label = "Auto" if grid is None else "Layout"
+        if geometry.grid == preferred:
+            return f"{label} {_effective_grid_text(geometry)}"
+        return f"{label} {_grid_text(preferred)} > {_effective_grid_text(geometry)}"
+
+    def _layout_settings(self, s):
+        preview = resolve_geometry(s.w, s.h, self.draft_grid)
+        preferred = f"Auto ({_grid_text(AUTO_GRID)})" if self.draft_grid is None else _grid_text(self.draft_grid)
+        s.panel(3, 0, s.h - 5, s.w, "DECK LAYOUT", "accent")
+        lines = (f"Preferred {preferred}", f"Effective {_effective_grid_text(preview)}",
+                 "1-3 Columns  r Toggle rows", "a Auto", "Enter Apply  Esc Cancel")
+        for row, text in enumerate(lines, 4):
+            s.put(row, 2, text, "type", width=s.w - 4)
 
     def _header(self, s, snapshot, now, resumed_at):
         s.put(0, 1, "PHASEGLASS", "accent")
@@ -290,6 +363,15 @@ class Workbench:
         s.rule(s.h - 2, 0, s.w)
         if self.editing:
             detail = "Type filter · Enter/Esc done"
+        elif self.page == "layout":
+            detail = "t Theme  ? Help  q Exit"
+        elif self.page == "deck":
+            if s.w >= 88:
+                detail = "l Layout  f Scope  j Job  c Live  o Observe  p Catalog  a Diff  t Theme  ? Help  q"
+            elif s.w >= 68:
+                detail = "l Layout  f Scope  j Job  p Cat  o Obs  t Theme  ? Help  q"
+            else:
+                detail = "l Layout f Scope ? Help q"
         elif s.w >= 88:
             detail = "d Deck  f Scope  j Job  c Live  o Observe  p Catalog  a Afterimage  t Theme  ? Help  q Exit"
         elif s.w >= 68:
@@ -405,8 +487,10 @@ class Workbench:
             "observer": "x Source filter · v Text disclosure",
             "responses": "v Text disclosure · [ ] History",
             "afterimage": "[ ] Compare another field",
+            "layout": "Enter Apply · Esc Cancel",
         }.get(self.previous, "s Scale · Space Hold snapshot")
         rows = (context, "d Deck · f Focus · j Job",
+                "l Deck layout",
                 "1–3 / ↑↓ / [ ] Channel or scroll", "o Observe · c Live responses",
                 "p Catalog · a Afterimage", "t Theme · ? Return · q Exit")
         for i, text in enumerate(rows, 4):

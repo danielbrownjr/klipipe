@@ -109,7 +109,8 @@ def _loop(terminal, shutdown, worker, store, draw, views, fps):
             elif views is None:
                 key = (size, snapshot)
             else:
-                key = views.frame_key(snapshot, size, now, resumed_at)
+                layout = views.deck_layout(snapshot, size)
+                key = views.frame_key(snapshot, size, now, resumed_at, layout=layout)
             if key != previous_key:
                 screen.erase()
                 if cover:
@@ -117,7 +118,8 @@ def _loop(terminal, shutdown, worker, store, draw, views, fps):
                 elif views is None:
                     draw(screen, snapshot)
                 else:
-                    views.render(screen, snapshot, now, resumed_at, terminal._nonblocking_output)
+                    views.render(screen, snapshot, now, resumed_at, terminal._nonblocking_output,
+                                 layout=layout)
                 # window.refresh releases the GIL around wrefresh. This
                 # remains the only blocking presentation call.
                 screen.refresh()
@@ -129,7 +131,7 @@ def _loop(terminal, shutdown, worker, store, draw, views, fps):
                 if pressed == ord("q"):
                     break
             else:
-                action = views.key(pressed, snapshot, monotonic())
+                action = views.key(pressed, snapshot, monotonic(), size)
                 if action is Action.QUIT:
                     break
                 if action in (Action.CATALOG, Action.REFRESH):

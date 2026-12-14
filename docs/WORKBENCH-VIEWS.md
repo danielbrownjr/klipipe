@@ -58,13 +58,22 @@ accepted generic capabilities and typed fields. Job details distinguish
 file and display progress. Commanded extruder is a reported identity.
 Link and Klippy state are distinct and neither implies machine safety.
 
-The deck pages through discovered entities with three scopes in the
-wide layout. The compact tier has one scope and a paged reading index.
-The focused scope supports all admitted identities. Static internal
-panel specifications declare capability requirements, minimum dimensions
-and priorities for the lower band. Narrow job details can be scrolled.
-Color is optional. The 31-column by 15-row minimum has a reduced cover
-below it, with no observer startup until there is a supported viewport.
+The Deck pages through admitted instruments. The development build starts
+in Auto, which uses three columns by two rows from 77 columns by 30 rows.
+The wide tier starts at 68 columns by 20 rows. When space is limited in
+that tier, the Deck keeps the preferred column count and uses one row.
+The compact tier has one scope and a paged reading index. Below 31 columns
+by 15 rows the reduced cover asks for a resize, and observer startup waits
+for a supported viewport. Expanding restores the preferred grid. The Deck
+shows the preferred and effective layouts when they differ.
+
+The selected instrument keeps its focus by object identity during resize
+and when switching to the focused scope. If it is temporarily unavailable,
+the view focuses the first eligible instrument. An explicit selection
+replaces that anchor. The focused scope supports all admitted identities.
+Static internal panel specifications declare capability requirements,
+minimum dimensions and priorities for the lower band. Narrow job details
+can be scrolled. Color is optional.
 
 Missing or invalid readings get state labels and graph gaps. Stale
 last values are explicitly identified and kept separate from current
@@ -79,13 +88,20 @@ Credential masking occurs in upstream normalization before clipping.
 | Key | Action |
 | --- | --- |
 | `d` / `f` / `j` | Deck / focused scope / job and link detail |
-| `1`–`3`, arrows, `[` and `]` | Direct scope selection, paging or context navigation |
+| `l` in Deck | Open in-session Deck layout settings |
+| `1`–`3`, arrows, `[` and `]` | Select one of the first three instruments, step through instruments across Deck pages, or navigate the current view |
 | `s` / Space | Change scale / hold the current snapshot for inspection |
 | `o` / `c` | Observation timeline / live responses |
 | `v` / `x` | Opt into future observation excerpts / change timeline source filter |
 | `p` / `r` / `/` | Catalog / refresh current catalog / bounded local filter |
 | `a` | Compare the two explicitly selected local Afterimage files |
 | `t` / `?` / `q` | Cycle Neon, Instrument and Monochrome / context help / quit |
+
+Deck layout settings show the proposed grid and what fits the current
+terminal. Press `1`–`3` to set the column count, `r` to toggle one or two
+rows, and `a` to select Auto. Enter applies the pending choice and
+returns to Deck. Esc discards the choice and returns to Deck. Settings
+apply to the current workbench session.
 
 Observation starts in metadata-only mode. The timeline distinguishes
 live responses, inferred commands recovered from history, continuity

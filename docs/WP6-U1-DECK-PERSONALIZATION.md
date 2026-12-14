@@ -2,7 +2,7 @@
 
 WP6-U1 gives the operator control over the thermal Deck in PHASEGLASS. The published v0.4.0 workbench already pages through admitted instruments and offers a focused scope. A large terminal can fit more instruments on the Deck, and operator ordering can make the most relevant instruments easier to find. The initiative preserves the workbench's read-only authority, themes, glyph handling and terminal lifecycle. [v0.4.0 Beta](https://github.com/danielbrownjr/klipipe/releases/tag/v0.4.0) · [Published workbench documentation](https://github.com/danielbrownjr/klipipe/wiki)
 
-U1-A supplies the model and geometry resolver. Existing production rendering retains the qualified v0.4.0 arrangement. The operator-facing Deck changes require U1-B through U1-E.
+U1-A supplies the model and geometry resolver. U1-B integrates the responsive grid and in-session settings in the development workbench. See the [Deck controls](WORKBENCH-VIEWS.md#controls).
 
 ## Requirements and delivery stages
 
@@ -22,7 +22,7 @@ U1-A supplies the model and geometry resolver. Existing production rendering ret
 
 - The observer owns its WebSocket and builds immutable [snapshots](../src/klipipe/workbench/state.py). The Deck uses admitted `Entity.object_id` values for histories and fields. The displayed label and upstream arrival order need not be stable.
 - [Telemetry views](../src/klipipe/workbench/ui/telemetry.py) retain one compact scope plus a reading index and three wide scopes on the published baseline. The wide view reserves a separate band for job, link and activity panels. Focused scope and job details have independent drawing paths.
-- [Workbench view state](../src/klipipe/workbench/ui/views.py) holds the current page, channel, theme and disclosure controls. Its frame key tracks which readings and histories are visible. The future personalized Deck must use the same resolution for navigation, its frame key and rendering. Otherwise a resize can leave navigation anchored to a hidden scope or fail to repaint a visible change.
+- [Workbench view state](../src/klipipe/workbench/ui/views.py) holds the current page, requested instrument identity, session grid, theme and disclosure controls. The view uses the layout resolver for navigation, its frame key and rendering. The frame key tracks the readings and histories visible in the resolved layout.
 - The [terminal loop](../src/klipipe/workbench/app.py) supplies dimensions and owns refresh, foreground job control, suspend and restoration. The cover remains below 31 columns or 15 rows. The [screen](../src/klipipe/workbench/ui/screen.py) measures cells, caps the viewport and owns theme, ASCII substitution, escaping and clipping.
 
 The personalization model belongs to the presentation layer. Its inputs are preferences, the current admitted entity identities and kinds, a requested focus and terminal dimensions. Theme, disclosure, connection status, event contents, filesystem storage and measurement values stay outside that calculation. The observer receives no layout commands.
@@ -43,7 +43,7 @@ An effective layout reports the viewport strategy, actual pane rectangles, fallb
 4. A two-row grid needs at least eight rows per scope, allowing a border, measurement labels on separate lines, a plot and an age/scale footer. The full lower band needs at least 25 columns per potential slot so its three headings fit under the existing panel-title rule. Three such slots and two gutters require 77 columns. At 30 rows the thermal region has 17 rows available, which fits two eight-row scopes and their gutter. The first automatic 3×2 viewport is therefore 77×30.
 5. If the preferred wide layout with two rows cannot fit, reduce its rows while preserving its column count. Automatic requests prefer 3×2 and fall back to a single wide row or the established compact strategy. The existing one-row wide tier remains available from 68×20. The resolver records the fallback reason and leaves the preference intact. A larger viewport restores the preferred grid on its next evaluation.
 
-Keep the grid dimensions fixed as its page fills. Empty slots have no entity assignment. With a partial page, absent pinned entities and unused slots do not manufacture samples or extra panes. With an empty deck, the renderer continues to show waiting or unavailable status within the available geometry. Once the model is integrated, lower-panel eligibility will still come from the existing capability registry. Renderer qualification must verify cell clipping and heading placement at every threshold before the new default is released.
+Keep the grid dimensions fixed as its page fills. Empty slots have no entity assignment. With a partial page, absent pinned entities and unused slots do not manufacture samples or extra panes. With an empty Deck, the renderer shows waiting or unavailable status within the available geometry. The capability registry determines lower-panel eligibility. Renderer qualification must verify cell clipping and heading placement at every threshold before the new default is released.
 
 ### Ordering, visibility and focus
 
@@ -64,7 +64,7 @@ Verify valid and invalid grids, layout boundaries, finite budgets, repeated resi
 
 ### U1-B · In-session grid controls and rendering
 
-Integrate the resolver with the foreground view controller. Add a discoverable, local Deck settings entry with bounded row/column choices, Auto and grid reset. Show both preferred and effective arrangements when fallback is active. Preserve normal and contextual key behavior, including catalog filter editing, observer navigation and quit. Keep ephemeral settings scoped to the current workbench session.
+From Deck, press `l` to open settings, `1`–`3` for columns, `r` to toggle rows or `a` to select Auto. Enter applies the choice and Esc cancels it. The Deck shows both preferred and effective arrangements during fallback. Settings stay within the workbench session.
 
 Use the same per-frame result to draw panes, derive frame-key inputs and interpret Deck navigation. Keep the established focused scope and job/link views. Preserve the existing cadence and redraw any visible pane that changed without expanding graph work to other pages. Exercise controls, compact fallback, live resize, focus retention, theme and ASCII rendering, the lower band, help and terminal restoration with the existing synthetic PTY peers. Keep pin, hide, reorder and persistent storage outside this stage.
 
