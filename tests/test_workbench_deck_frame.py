@@ -3,7 +3,7 @@
 from dataclasses import replace
 import unittest
 
-from klipipe.workbench._model import EntityKind, Generation
+from klipipe.workbench._model import EntityKind, FieldState, FieldValue, Generation
 from klipipe.workbench.state import Entity, Snapshot, ThermalSample
 from klipipe.workbench.ui.views import Workbench
 
@@ -43,6 +43,12 @@ class DeckFrameTests(unittest.TestCase):
         original = self.key(self.snapshot)
         self.assertNotEqual(original, self.key(visible_update))
         self.assertEqual(original, self.key(other_page_update))
+
+    def test_empty_deck_redraws_for_a_visible_link_status_change(self):
+        empty = Snapshot()
+        message = FieldValue("Maintenance", FieldState.REPORTED, "webhooks.state_message", 4, Generation())
+        changed = replace(empty, status={"webhooks": {"state_message": message}})
+        self.assertNotEqual(self.key(empty), self.key(changed))
 
 
 if __name__ == "__main__":

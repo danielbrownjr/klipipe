@@ -8,7 +8,7 @@ from .._model import MAX_SAMPLES, ConnectionState, EntityKind, FieldState
 from ..events import EventKind
 from .deck_layout import AUTO_GRID, FallbackReason, Grid, LayoutPreferences, resolve_deck, resolve_geometry
 from .screen import Screen, THEMES, cells
-from .telemetry import draw_deck, draw_job, draw_scope
+from .telemetry import draw_deck, draw_job, draw_scope, empty_deck_status
 
 
 class Action(Enum):
@@ -280,8 +280,8 @@ class Workbench:
         common = (chrome, selected, placement, self.autoscale, shown.baseline_received, len(ordered), limited,
                   tuple((e.object_id, e.label, e.kind) for e in rows), values, histories)
         if not ordered:
-            return (common, shown.capabilities is not None, _age(shown.connection_age(stamp)),
-                    shown.klippy, shown.connection, shown.software_version)
+            return (common, shown.capabilities is not None,
+                    empty_deck_status(shown, stamp, layout.geometry.rows))
         if self.page == "scope" or layout.geometry.lower_band is None:
             return common
         lower_h = layout.geometry.lower_band.height

@@ -313,6 +313,10 @@ def select_panels(snapshot, columns, rows, *, registry=PANELS):
     )
 
 
+def empty_deck_status(snapshot, now, rows):
+    return _link_lines(snapshot, now)[:max(0, rows - 9)]
+
+
 def _empty_deck(screen, snapshot, now, rows, columns):
     h, w = rows - 5, columns
     screen.panel(3, 0, h, w, "THERMAL / STATUS")
@@ -325,7 +329,7 @@ def _empty_deck(screen, snapshot, now, rows, columns):
     screen.put(4, 2, label, "dim", w - 4)
     if snapshot.capabilities and snapshot.capabilities.limited:
         screen.right(3, w - 2, " LIMITED ", "warn", floor=23)
-    for offset, (title, value) in enumerate(_link_lines(snapshot, now)[:max(0, h - 4)], 6):
+    for offset, (title, value) in enumerate(empty_deck_status(snapshot, now, rows), 6):
         screen.put(offset, 2, f"{title} {value}", "type", w - 4)
 
 
