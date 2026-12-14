@@ -1,6 +1,9 @@
 # Changelog
 
-## v0.4.0 beta (provisional)
+## v0.4.0 beta
+
+- Ship PHASEGLASS, the read-only Neon Deck with thermal scopes, job and connection views, live observation, a command catalog and local Afterimage comparison.
+- Include the cross-client observation mode from the unreleased v0.3.0 iteration below.
 
 - Add bounded, session-only command recall and draft restoration on a shared interactive terminal.
 - Offer read-only command completion on Tab, with explicit suffix insertion and a bounded lookup on the existing connection.

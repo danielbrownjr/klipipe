@@ -69,7 +69,7 @@ including a warm non-commanded extruder. It provides no device qualification.
 
 ## Generations and freshness
 
-A future observer supplies a monotonic receipt time at frame arrival and carries
+The observer supplies a monotonic receipt time at frame arrival and carries
 the `Generation` token through discovery, normalization and publication.
 
 1. `StateStore.begin_connection()` allocates a new connection generation.
@@ -79,7 +79,7 @@ the `Generation` token through discovery, normalization and publication.
    Klippy generation and invalidates current capabilities and the subscription
    baseline. A repeated state retains the current generation.
 3. Derive capabilities with `GenericMoonrakerProvider.discover` and publish
-   them with `set_capabilities`. Read the narrow `projection`. The future
+   them with `set_capabilities`. Read the narrow `projection`. The
    subscription owner supplies an initial normalized baseline via
    `provider.apply(..., baseline=True)` followed by `StateStore.apply`.
 4. Normalize later deltas with the same generation. The store rejects an
@@ -106,13 +106,12 @@ generation. Fans provide current state only. The 256-entry event ring accepts
 console, history, lifecycle, connection and identity-change events. Unknown
 kinds increment a bounded counter without storing their names or payloads.
 
-## Stage 2 boundary
+## Observer integration
 
-Keep network ownership on a dedicated observer connection. Stage 2 supplies
+Keep network ownership on a dedicated observer connection. The [observer transport](WORKBENCH-TRANSPORT.md) supplies
 the validated lifecycle tokens, projected subscription baseline, receipt
 timestamps and explicit link-health transitions. The transport should keep
 old projection replies separate when replacing a baseline and route only
-normalized updates through the store. The single subscription owner, RPC
-method allowlist, reconnect and authentication policy, and real frame
-limits belong to that stage. Stage 1 does not establish a renderer claim,
-entry point, device or platform qualification.
+normalized updates through the store. The transport owns subscription, the RPC allowlist, reconnect,
+authentication and wire frame limits. See the [workbench guide](WORKBENCH-VIEWS.md)
+for the launcher and rendering behavior.

@@ -21,8 +21,8 @@ a blocked renderer or a stopped interpreter.
 The existing endpoint validation, authentication source, authorization
 probe, TLS verification, no-proxy policy, redirect refusal, and 1 MiB
 incoming message limit apply. The timeout defaults are five seconds for
-an open or a read. Remote cleartext with credentials requires explicit
-acknowledgement. Peer state is ignored until the matching authorization
+an open or a read. Protected non-loopback connections require TLS. The PHASEGLASS
+launcher has no cleartext override. Peer state is ignored until the matching authorization
 reply contains an integer WebSocket ID.
 
 ## Read policy
@@ -33,15 +33,14 @@ reply contains an integer WebSocket ID.
 | `server.info` | `{}`. Consumes only the lifecycle state. |
 | `printer.info` | `{}`. Consumes only software version, if supported. |
 | `printer.objects.list` | `{}`. Once per applicable ready Klippy generation. |
-| `printer.objects.query` | `{"objects":{"heaters":["available_heaters","available_sensors"]}}` when the heater registry was listed. |
+| `printer.objects.query` | `{"objects":{"heaters":["available_heaters","available_sensors"]}}` when the heater registry was listed, or `{"objects":{"gcode":["commands"]}}` for the on-demand catalog. |
 | `printer.objects.subscribe` | `{"objects": projection}` constructed by the generic provider from bounded, admitted capabilities. Only the single claimed subscription owner receives this operation. |
 | `server.gcode_store` | `{"count":128}`. Exact numeric decoding is scoped to its matched successful reply. |
 
 Ordinary read admission rejects subscribe and all unlisted RPCs or
 parameter shapes, including actuation, configuration, macro variables,
 file operations and service management. It exposes no arbitrary
-endpoint method or command queue. Catalog and Afterimage data are outside
-this stage.
+endpoint method or command queue. The [catalog view](WORKBENCH-VIEWS.md#controls) uses the configured read projection. Afterimage comparison reads local files.
 
 The driver gives a pending ready generation and its projection priority
 over the one-second observation history poll. It skips elapsed poll
@@ -130,6 +129,6 @@ rejected remote cleartext policy stops before dial. Each successful
 reconnect probes authorization, discovers independently and builds a
 fresh baseline. Nothing is replayed.
 
-Stage 2 has no terminal ownership or public invocation. Stage 3 can
-host the worker on its own loop and use unchanged snapshot reads while
-terminal operations are delayed.
+The observer worker has no terminal ownership. The released
+[workbench shell](WORKBENCH-TERMINAL.md) hosts it separately and consumes
+immutable snapshots while terminal operations are delayed.

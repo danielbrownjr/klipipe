@@ -1,34 +1,46 @@
 # Klipipe
 
-`klip` is a Unix CLI for the Klipper G-code console through Moonraker. It supports shell pipelines, scripts, an interactive console, and live console monitoring. Afterimage captures settings for offline comparison. The development build also includes PHASEGLASS, a read-only terminal workbench.
+`klip` is a Unix CLI for the Klipper G-code console through Moonraker. It supports shell pipelines, scripts, an interactive console, and live console monitoring. Afterimage captures settings for offline comparison. The v0.4.0 beta includes PHASEGLASS, a read-only terminal workbench.
 
 ## Install
 
-Use Python 3.10 or newer on a Unix-like system. The latest published beta is **v0.2.0 Afterimage**. Download the wheel and `SHA256SUMS` from the release page. The source distribution is available there as well. The installer can download the build backend and the single runtime dependency, `websockets`. [Published v0.2.0 beta](https://github.com/danielbrownjr/klipipe/releases/tag/v0.2.0)
+Use Python 3.10 or newer on a Unix-like system. Download the **v0.4.0 beta** wheel and `SHA256SUMS` from [GitHub Releases](https://github.com/danielbrownjr/klipipe/releases/tag/v0.4.0). Compare the wheel's SHA-256 with the matching manifest line using `sha256sum klipipe-0.4.0-py3-none-any.whl` on Linux or `shasum -a 256 klipipe-0.4.0-py3-none-any.whl` on macOS. Run the install command in the download directory. Pip can resolve the required `websockets>=16,<17` dependency from its configured index. The release also provides a source distribution.
 
 **With pip**
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install ./klipipe-0.2.0-py3-none-any.whl
+python -m pip install ./klipipe-0.4.0-py3-none-any.whl
 klip --version
 klip --help
+phaseglass --help
 ```
 
 **With pipx**
 
 ```bash
-pipx install ./klipipe-0.2.0-py3-none-any.whl
+pipx install ./klipipe-0.4.0-py3-none-any.whl
 klip --version
 klip --help
+phaseglass --help
 ```
 
-For a development checkout, run `python -m pip install .` in a virtual environment or `pipx install .` from the repository root. Cross-client observation below first appeared in the provisional v0.3.0 candidate. The interactive editor describes the provisional v0.4.0 checkout. The published v0.2.0 CLI has the response-only `--follow` mode.
+For a source install of the same release, clone the tag over SSH and install from its repository root in a virtual environment. Pip can download the build backend for a source install.
+
+```bash
+git clone --branch v0.4.0 --single-branch git@github.com:danielbrownjr/klipipe.git
+cd klipipe
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install .
+```
+
+The packaged v0.4.0 README still references v0.2.0. Use the v0.4.0 commands above or on the release page.
 
 ## Use
 
-The default endpoint is `ws://127.0.0.1:7125/websocket`. The examples below send G-code to the named Moonraker instance.
+The default endpoint is `ws://127.0.0.1:7125/websocket`. The diagnostic examples below send G-code to the selected Moonraker instance. Use a controlled instance for the examples.
 
 ```bash
 klip "GET_POSITION"
@@ -36,8 +48,8 @@ echo "QUERY_ENDSTOPS" | klip
 klip < diagnostics.gcode
 set -o pipefail
 klip "GET_POSITION" | tee position.log
-klip --host printer.local "STATUS"
-klip --host printer.local --port 7125 --connect-timeout 5 --timeout 60 "STATUS"
+klip --host printer.example.local "STATUS"
+klip --host printer.example.local --port 7125 --connect-timeout 5 --timeout 60 "STATUS"
 klip --follow
 klip --interactive
 ```
@@ -94,7 +106,7 @@ At the end of a command prefix, press Tab to see names Moonraker reports. Ctrl-F
 
 With redirected streams, JSON, `--raw-console`, or a terminal without the needed capabilities, Klipipe uses the existing input path. The terminal controls input echo and editing where available, and live broadcasts can appear while you type. Redirect interactive stdout to a file to keep that pane clear, or use `--follow` in a second pane.
 
-When stderr is a color-capable terminal, cyan marks the session and prompt, yellow marks warnings and uncertain outcomes, and red marks runtime errors. Set `NO_COLOR=1` to use plain text. Klipipe also uses plain text with `TERM=dumb`, an unavailable terminal capability description, or redirected stderr. Help stays plain and adapts to the output terminal width. On very narrow terminals, option names stay whole and may span more columns than the screen. [Desktop and narrow terminal previews](docs/TERMINAL-PREVIEWS.md) Console output on stdout stays suitable for files, pipes and `tee`. The `--json` option suppresses the header, prompt and styling. Human terminal RPC diagnostics use bounded excerpts and display control characters as escapes.
+When stderr is a color-capable terminal, cyan marks the session and prompt, yellow marks warnings and uncertain outcomes, and red marks runtime errors. Set `NO_COLOR=1` to use plain text. Klipipe also uses plain text with `TERM=dumb`, an unavailable terminal capability description, or redirected stderr. Help stays plain and adapts to the output terminal width. On very narrow terminals, option names stay whole and may span more columns than the screen. [Historical desktop and narrow terminal captures](docs/TERMINAL-PREVIEWS.md) Console output on stdout stays suitable for files, pipes and `tee`. The `--json` option suppresses the header, prompt and styling. Human terminal RPC diagnostics use bounded excerpts and display control characters as escapes.
 
 When plain console stdout is a terminal, Klipipe keeps printable characters and LF line breaks and displays other control and formatting characters as escapes. Files and pipes receive the credential-masked console text, and JSON events encode that text as data. Use `--raw-console` in plain one-shot, interactive, or follow mode only when you trust the upstream console and intend to let it send control characters to your terminal. Credential masking and terminal diagnostic escaping still apply. [Terminal output boundaries](docs/TERMINAL-DIAGNOSTICS.md)
 
@@ -114,7 +126,7 @@ TLS certificates use Python's normal trust store and hostname verification. To u
 
 ### PHASEGLASS workbench
 
-Run `klip -pg`, `klip --pg` or `phaseglass` from the same development distribution. The workbench shows generic thermal and job telemetry, connection and Klippy health, metadata-first observations, a read-only command catalog, and optional local Afterimage comparisons. Use classic `klip --interactive` for explicit G-code execution. PHASEGLASS has no emergency-stop or printer safety function.
+Run `klip -pg`, `klip --pg` or `phaseglass` from the same v0.4.0 distribution. The workbench shows generic thermal and job telemetry, connection and Klippy health, metadata-first observations, a read-only command catalog, and optional local Afterimage comparisons. Use classic `klip --interactive` for explicit G-code execution. PHASEGLASS has no emergency-stop or printer safety function.
 
 ```bash
 klip -pg --help
@@ -123,7 +135,9 @@ phaseglass --url wss://printer.example.net/moonraker/websocket --theme instrumen
 klip -pg --afterimage before.json after.json
 ```
 
-Press `?` for navigation, `t` to cycle themes and `q` to exit. The workbench requires a foreground terminal with Python curses and usable terminfo. Resize to at least 31 columns by 15 rows to open the observer session. The distribution adds no Python dependency for the workbench. [Invocation, keys and terminal limits](docs/WORKBENCH-VIEWS.md)
+Press `?` for navigation, `t` to cycle themes and `q` to exit. The workbench requires a foreground terminal with Python curses and usable terminfo. Resize to at least 31 columns by 15 rows to open the observer session. The distribution adds no Python dependency for the workbench. [Invocation, keys and terminal setup](docs/WORKBENCH-VIEWS.md)
+
+If the Unicode display is malformed in Ghostty on Apple Silicon, try `TERM=xterm-256color phaseglass --host printer.example.local` or `phaseglass --ascii --host printer.example.local`. The override applies only to that launch. See [known beta limitations](docs/BETA-LIMITATIONS.md) for the observed configuration, qualification scope and caveats.
 
 ### Output and exit status
 

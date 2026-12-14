@@ -9,7 +9,7 @@ private nonblocking terminal output descriptor.
 
 ## Invocation
 
-One Klipipe installation provides `klip` and `phaseglass`. Start the
+The [v0.4.0 beta](https://github.com/danielbrownjr/klipipe/releases/tag/v0.4.0) provides both `klip` and `phaseglass`. Start the
 read-only workbench with `klip -pg`, `klip --pg`, or `phaseglass`.
 Both selectors use ASCII hyphens. Use the exact selector as the first
 argument to `klip`, then give whole workbench option names. The selector
@@ -42,9 +42,8 @@ startup until the terminal reaches 31 columns by 15 rows. `NO_COLOR`
 selects monochrome styling, and limited terminfo color support falls
 back to a smaller palette or monochrome. Python diagnostic color
 settings are separate from curses presentation. The launcher prints
-plain help and argument diagnostics. The local qualification scope
-is Linux x86-64 PTYs. Native ARM64, Apple Silicon, Ghostty and Blink/SSH
-acceptance are separate.
+plain help and argument diagnostics. See [known beta limitations](BETA-LIMITATIONS.md)
+for platform scope and the Ghostty Unicode workarounds.
 
 ## Layout and provenance
 
@@ -58,13 +57,15 @@ accepted generic capabilities and typed fields. Job details distinguish
 file and display progress. Commanded extruder is a reported identity.
 Link and Klippy state are distinct and neither implies machine safety.
 
-The deck pages through discovered entities with three scopes in the
-wide layout. The compact tier has one scope and a paged reading index.
+The deck pages through discovered entities with up to three scopes at
+68 columns by 20 rows or larger. The compact tier has one scope and a paged reading index.
 The focused scope supports all admitted identities. Static internal
 panel specifications declare capability requirements, minimum dimensions
 and priorities for the lower band. Narrow job details can be scrolled.
 Color is optional. The 31-column by 15-row minimum has a reduced cover
 below it, with no observer startup until there is a supported viewport.
+If resized below the minimum afterward, the cover replaces the visible
+views until the pane grows again.
 
 Missing or invalid readings get state labels and graph gaps. Stale
 last values are explicitly identified and kept separate from current
