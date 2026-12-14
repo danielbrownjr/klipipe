@@ -3,7 +3,7 @@
 The workbench consumes immutable snapshots. Curses and
 input belong to the foreground main thread. The observer thread owns
 its dedicated WebSocket and processes lifecycle updates independently.
-The shell uses the Stage 3 `window.refresh()` path for blocking
+The shell uses the `window.refresh()` path for blocking
 presentation output. Color and keypad initialization use the shell's
 private nonblocking terminal output descriptor.
 
@@ -80,7 +80,7 @@ Credential masking occurs in upstream normalization before clipping.
 | Key | Action |
 | --- | --- |
 | `d` / `f` / `j` | Deck / focused scope / job and link detail |
-| `1`–`3`, arrows, `[` and `]` | Direct scope selection, paging or context navigation |
+| `1`–`3`, Up/Down arrows, `[` and `]` | Direct scope selection, paging or context navigation |
 | `s` / Space | Change scale / hold the current snapshot for inspection |
 | `o` / `c` | Observation timeline / live responses |
 | `v` / `x` | Opt into future observation excerpts / change timeline source filter |
@@ -94,7 +94,7 @@ gaps and connection/lifecycle generations. When disclosure is turned
 off, excerpts are cleared from the event ring and any held snapshot is
 released. A later opt-in discloses only new eligible events. Existing
 terminal scrollback is outside the application's ownership. The
-transport ordering limitation in the Stage 2 contract still applies.
+transport ordering limitation in the observer transport contract still applies.
 
 Catalog opening requests one current catalog when the observer is ready.
 Use `r` after readiness if the page was opened during startup. The

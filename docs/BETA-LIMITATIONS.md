@@ -38,8 +38,9 @@ An optional shell alias applies the override whenever you launch through it.
 alias neon='TERM=xterm-256color phaseglass'
 ```
 
-If the issue persists, include the terminal type, locale, screen dimensions,
-Python and curses versions, and which workarounds you tried in your report.
+If the issue persists, include the Klipipe version, terminal application and
+version, `TERM`, locale, screen dimensions, Python and curses versions, and
+which workarounds you tried in your report.
 
 ## Qualification and scope
 

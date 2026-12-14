@@ -1,6 +1,6 @@
 # PHASEGLASS read-only transport
 
-[Stage 1 domain contract](WORKBENCH-DOMAIN.md)
+[domain contract](WORKBENCH-DOMAIN.md)
 
 ## Ownership
 
@@ -21,7 +21,7 @@ a blocked renderer or a stopped interpreter.
 The existing endpoint validation, authentication source, authorization
 probe, TLS verification, no-proxy policy, redirect refusal, and 1 MiB
 incoming message limit apply. The timeout defaults are five seconds for
-an open or a read. Protected non-loopback connections require TLS. The PHASEGLASS
+an open or a read. Protected connections require TLS unless the host is a literal loopback IP address. The PHASEGLASS
 launcher has no cleartext override. Peer state is ignored until the matching authorization
 reply contains an integer WebSocket ID.
 
