@@ -120,10 +120,14 @@ Run `klip -pg`, `klip --pg` or `phaseglass` from the same development distributi
 klip -pg --help
 klip -pg --host 127.0.0.1 --port 7125
 phaseglass --url wss://printer.example.net/moonraker/websocket --theme instrument
+phaseglass --host localhost:7125 --profile shockwave
+phaseglass --host localhost:7125 --profile vader
 klip -pg --afterimage before.json after.json
 ```
 
 Press `?` for navigation, `t` to cycle themes and `q` to exit. The workbench requires a foreground terminal with Python curses and usable terminfo. Resize to at least 31 columns by 15 rows to open the observer session. The distribution adds no Python dependency for the workbench. [Invocation, keys and terminal limits](docs/WORKBENCH-VIEWS.md)
+
+Deck changes save locally when you apply them. The default connection and each normalized endpoint select a profile automatically. Use different `--profile` names when several printers share a forwarded address. [Deck profiles and recovery](docs/WORKBENCH-VIEWS.md#deck-profiles)
 
 ### Output and exit status
 

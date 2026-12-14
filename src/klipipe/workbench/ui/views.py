@@ -89,7 +89,8 @@ def _effective_grid_text(geometry):
 class Workbench:
     """One bounded presentation session with no network or command editor."""
 
-    def __init__(self, curses_module, *, theme="neon", ascii_mode=False, comparison=None, error=None):
+    def __init__(self, curses_module, *, theme="neon", ascii_mode=False, comparison=None, error=None,
+                 preferences=None, save_preferences=None):
         self.curses = curses_module
         self.theme = theme
         self.ascii_mode = ascii_mode
@@ -97,7 +98,9 @@ class Workbench:
         self.comparison_error = error
         self.page = "deck"
         self.previous = "deck"
-        self.preferences = LayoutPreferences()
+        self.preferences = LayoutPreferences() if preferences is None else preferences
+        self.save_preferences = save_preferences
+        self.preference_status = ("", "")
         self.draft_grid = None
         self.instrument_editor = None
         self.deck_selection = None
@@ -193,7 +196,7 @@ class Workbench:
     def _layout_key(self, key):
         grid = self.draft_grid or AUTO_GRID
         if key in (10, 13, self.curses.KEY_ENTER):
-            self.preferences = replace(self.preferences, grid=self.draft_grid)
+            self._commit_preferences(replace(self.preferences, grid=self.draft_grid))
             self.page = "deck"
         elif key == 27:
             self.page = "deck"
@@ -212,7 +215,7 @@ class Workbench:
                 if requested is None:
                     requested = resolve_deck(self.preferences, *size, snapshot.entities).selected_id
                 newly_hidden = set(editor.draft.hidden).difference(self.preferences.hidden)
-                self.preferences = editor.draft
+                self._commit_preferences(editor.draft)
                 if requested is None or requested in newly_hidden:
                     requested = resolve_deck(self.preferences, *size, snapshot.entities).selected_id
                 self.deck_selection = requested
@@ -226,6 +229,21 @@ class Workbench:
             return
         self.instrument_editor = None
         self.page = "deck"
+
+    def _commit_preferences(self, preferences):
+        if preferences != self.preferences:
+            self.preferences = preferences
+            if self.save_preferences is not None:
+                self.save_preferences(preferences)
+
+    def _preference_notice(self):
+        state, reason = self.preference_status
+        pages = ("deck", "layout", "instruments")
+        if self.page == "help" and self.previous in pages:
+            return reason
+        if self.page in pages:
+            return state
+        return ""
 
     def _move(self, step, snapshot, now, size):
         if self.page in ("observer", "responses"):
@@ -277,7 +295,8 @@ class Workbench:
             snapshot.last_message_monotonic is None or snapshot.last_message_monotonic < resumed_at
         )
         chrome = (size, self.page, self.theme, self.held is not None, snapshot.connection,
-                  snapshot.klippy, snapshot.generation, snapshot.retry_attempt, _retry(snapshot, now), awaiting)
+                  snapshot.klippy, snapshot.generation, snapshot.retry_attempt, _retry(snapshot, now),
+                  awaiting, self._preference_notice())
         if self.page in ("observer", "responses"):
             return (chrome, self.page, self.filter, self.disclosure_since, self.scroll,
                     snapshot.unknown_events, _event_window(self.events(snapshot), height - 5, True, self.scroll))
@@ -416,6 +435,9 @@ class Workbench:
 
     def _footer(self, s):
         s.rule(s.h - 2, 0, s.w)
+        notice = self._preference_notice()
+        if notice:
+            s.put(s.h - 2, 1, notice, "target", width=s.w - 2)
         if self.editing:
             detail = "Type filter · Enter/Esc done"
         elif self.page in ("layout", "instruments"):

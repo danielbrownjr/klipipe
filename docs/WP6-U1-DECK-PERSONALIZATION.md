@@ -2,7 +2,7 @@
 
 WP6-U1 gives the operator control over the thermal Deck in PHASEGLASS. The published v0.4.0 workbench already pages through admitted instruments and offers a focused scope. A large terminal can fit more instruments on the Deck, and operator ordering can make the most relevant instruments easier to find. The initiative preserves the workbench's read-only authority, themes, glyph handling and terminal lifecycle. [v0.4.0 Beta](https://github.com/danielbrownjr/klipipe/releases/tag/v0.4.0) · [Published workbench documentation](https://github.com/danielbrownjr/klipipe/wiki)
 
-U1-A supplies the model and geometry resolver. U1-B integrates the responsive grid. U1-C adds in-session instrument settings in the development workbench. See the [Deck controls](WORKBENCH-VIEWS.md#controls).
+U1-A supplies the model and geometry resolver. U1-B integrates the responsive grid. U1-C adds in-session instrument settings. U1-D loads and saves local per-printer profiles in the development workbench. See the [Deck controls](WORKBENCH-VIEWS.md#controls).
 
 ## Requirements and delivery stages
 
@@ -31,7 +31,7 @@ The personalization model belongs to the presentation layer. Its inputs are pref
 
 `klipipe.workbench.ui.deck_layout` keeps immutable `LayoutPreferences` separate from the effective result. A missing grid selects automatic layout. An explicit `Grid` permits one to three columns and one to two rows. Reject non-integer or out-of-range dimensions and invalid preference values. This caps geometry at six panes without growing the admitted-entity limit. The model bounds admitted entities and distinct preference identities to the existing limit of 32 each.
 
-The preferred arrangement includes a canonical object-ID order, a pin list and hidden membership. Preferences may retain identities that are temporarily missing. Labels, old screen positions and connection generations are display data. They have no role in identifying an instrument. The model retains no snapshots, stores no values or histories, and performs no file or network operations. U1-D will validate persisted data before it constructs this model.
+The preferred arrangement includes a canonical object-ID order, a pin list and hidden membership. Preferences may retain identities that are temporarily missing. Labels, old screen positions and connection generations are display data. They have no role in identifying an instrument. The model retains no snapshots, stores no values or histories, and performs no file or network operations. U1-D validates persisted data before it constructs this model.
 
 An effective layout reports the viewport strategy, actual pane rectangles, fallback reason, visible assignments and page information. It can be recomputed from identical input without side effects. Geometry uses actual display cells rather than the lengths of labels or the capabilities of the active theme.
 
@@ -78,7 +78,7 @@ Verify precedence with an instrument both hidden and pinned, overflow pins, the 
 
 ### U1-D · Local per-printer preferences
 
-Add a bounded versioned record with validated grid and identities. Use a distinct local profile key, owner-only permissions, atomic replacement on the same filesystem and explicit handling of write failure or concurrent edits. Malformed, oversized or unsupported versions must fall back safely without destroying the existing file. Keep storage out of the observer thread and omit credentials, event data and printer acquisition metadata from preference records.
+The launcher selects an explicit named profile, the stable default local profile, or a digest of the normalized effective endpoint, in that order. A bounded worker loads the preferences before the initial Deck and writes committed changes. Profile files use owner-private storage, version-1 validation, a nonblocking lock and an exact revision comparison before same-directory atomic replacement. Terminal restoration has its own deadline and does not wait for storage. [Deck profiles and recovery](WORKBENCH-VIEWS.md#deck-profiles)
 
 Verify round-trip and reset by profile, validation of unsupported or malformed files, isolation between printer profiles, atomic failure handling, noisy resize with no disk writes, and concurrent update behavior. Document the selected storage path, migration and backup semantics.
 
@@ -88,7 +88,6 @@ Verify production key discoverability, predictable focus, readable headings, sta
 
 ## Owner decisions for later stages
 
-- **Per-printer identity.** Decide whether to require a local operator-chosen alias or support an approved default profile lookup. A hostname or port alone can collide when printers are reached through tunnels, and an endpoint can change without the physical printer changing. An alias avoids basing persistence on that assumption. Any additional identity lookup requires its own authority decision.
 - **Default activation.** Confirm the candidate's automatic 3×2 thresholds against the integrated render and real-client evidence before promoting the new default. U1-A's thresholds are a reversible foundation and do not need a new owner decision to test.
 
 Use the existing [domain](WORKBENCH-DOMAIN.md), [transport](WORKBENCH-TRANSPORT.md), [presentation](WORKBENCH-VIEWS.md) and [terminal](WORKBENCH-TERMINAL.md) contracts throughout. No acquisition expansion follows from a larger Deck. The existing entity and history caps, read-only observer operations and terminal shutdown/restoration safety remain part of the acceptance boundary.

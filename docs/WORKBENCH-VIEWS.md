@@ -20,7 +20,8 @@ emergency-stop function.
 | Option | Meaning |
 | --- | --- |
 | `--url URL` | Full `ws://` or `wss://` endpoint, including the WebSocket path |
-| `--host HOST`, `--port PORT` | Construct a `ws://` endpoint at `/websocket`. Defaults to `127.0.0.1:7125`. |
+| `--host HOST`, `--port PORT` | Construct a `ws://` endpoint at `/websocket`. Defaults to `127.0.0.1:7125`. An inline port on a hostname, IPv4 or bracketed IPv6 replaces `--port`. |
+| `--profile NAME` | Select a named local Deck profile |
 | `--theme` | Starting theme, one of `neon`, `instrument`, or `mono`. Defaults to Neon. |
 | `--fps FPS` | Presentation ceiling, an integer from 1 to 10. Defaults to 5. |
 | `--ascii` | Use ASCII presentation glyphs |
@@ -102,7 +103,8 @@ Deck layout settings show the proposed grid and what fits the current
 terminal. Press `1`–`3` to set the column count, `r` to toggle one or two
 rows, and `a` to select Auto. Enter applies the pending choice and
 returns to Deck. Esc discards the choice and returns to Deck. Settings
-apply to the current workbench session. Auto changes only the grid.
+apply to the current workbench session and save to the selected profile.
+Auto changes only the grid.
 
 Instrument settings show one full object ID at a time, with its
 position, availability, visibility and pin state. Press arrows or
@@ -147,6 +149,65 @@ classic parsing limits and uses the same structured comparison as the
 classic formatter. Exact reported decimal differences and rounding
 annotations are retained. A finding marks changes beyond the visible
 digit bound. No network request or new snapshot write is involved.
+
+## Deck profiles
+
+PHASEGLASS loads the selected profile before the first Deck frame. An
+explicit `--profile NAME` takes precedence. Names start with an ASCII
+letter or digit and contain 1–48 ASCII letters, digits, underscores or
+hyphens. Names are case-insensitive and use a namespace separate from
+automatic identities.
+
+The stock `ws://` connection to `localhost`, `127.0.0.1` or `::1` at
+port 7125 and path `/websocket` shares the local profile. Other
+connections use a SHA-256 key for the effective scheme, host, port and
+request path. Automatic identity uses the WebSocket parser's address
+and default-port normalization, canonical IP spelling and exact request
+paths. Scheme, non-equivalent paths, ports and DNS spellings with a
+trailing dot can select different profiles. The profile needs no network
+lookups or printer identity calls. Credentials, URL user information,
+query strings and fragments never enter the stored record. An endpoint
+too long to normalize safely or containing the configured secret in
+the address can still use session-local settings.
+
+An automatic loopback profile cannot distinguish a local printer from a
+forwarded connection. For example, `phaseglass --host localhost:7125
+--profile shockwave` and `phaseglass --host localhost:7125 --profile
+vader` keep separate Decks over the same endpoint.
+
+On Linux records live in `klipipe/phaseglass` under an absolute
+`$XDG_CONFIG_HOME`, or under `~/.config` when it is unset or relative.
+On macOS the base is `~/Library/Application Support`. Each profile
+has one `<key>.json` file and a sibling lock. The version-1 JSON
+record contains only `version`, `profile`, `grid` (null for Auto or
+`[columns, rows]`), `order`, `pinned` and `hidden`. Reads are
+bounded to 16 KiB and validated before use. New application-owned
+directories use mode 0700 and files use mode 0600. The private
+profile directory and its files require owner-only access. The
+application rejects symbolic links at the profile directory and
+record boundaries, nonregular records and linked profile files.
+
+Changes save on Apply. Cancel, unchanged Apply, resize, navigation and
+observer events leave the saved profile alone. A dedicated writer holds
+an advisory lock while it checks the exact revision loaded by the
+session or returned by its last successful save. Contention or a stale
+revision leaves newer preferences intact. On a local filesystem the
+writer syncs a private temporary file, atomically replaces the record
+and syncs the containing directory. A pre-replacement failure preserves
+the prior file. A directory sync failure after replacement reports
+uncertain durability. The operator can reopen the profile to establish
+its current revision. Malformed, oversized and unsupported records are
+preserved. With PHASEGLASS closed, move the affected record aside to
+keep a recovery copy before starting a fresh profile.
+
+Check the status strip for **Deck preferences saved** or **Deck changes
+unsaved**. Context help shows the failure reason when available.
+Unavailable storage leaves preferences usable for the session. Startup
+waits up to 200 ms for the profile read. Rapid applies coalesce to the
+latest queued change while a save is in flight. Quit gives the writer
+up to 150 ms from cleanup to finish and terminal restoration proceeds
+independently. Wait for the saved indication before relying on a
+change across launches.
 
 ## Cadence and restoration
 

@@ -20,6 +20,7 @@ _DEFAULT_FPS = 5
 _MAX_FPS = 10
 # Allow the unchanged one-second WebSocket close timeout and worker teardown.
 _OBSERVER_JOIN_TIMEOUT = 1.25
+_NO_PROFILE = object()
 
 
 def _line(screen, row, label):
@@ -43,7 +44,7 @@ def _diagnostic(message):
         pass
 
 
-def _loop(terminal, shutdown, worker, store, draw, views, fps):
+def _loop(terminal, shutdown, worker, store, draw, views, fps, profile=None):
     from .ui.views import Action
 
     started = False
@@ -109,6 +110,8 @@ def _loop(terminal, shutdown, worker, store, draw, views, fps):
             elif views is None:
                 key = (size, snapshot)
             else:
+                if profile is not None:
+                    views.preference_status = profile.status
                 layout = views.deck_layout(snapshot, size)
                 key = views.frame_key(snapshot, size, now, resumed_at, layout=layout)
             if key != previous_key:
@@ -141,7 +144,8 @@ def _loop(terminal, shutdown, worker, store, draw, views, fps):
     return outcome_code, None
 
 
-def run(url, *, draw=None, fps=_DEFAULT_FPS, theme="neon", ascii_mode=False, afterimage_paths=None):
+def run(url, *, draw=None, fps=_DEFAULT_FPS, theme="neon", ascii_mode=False, afterimage_paths=None,
+        profile_key=_NO_PROFILE, profile_secret=""):
     """Run the read-only shell on the main thread with a private observer."""
     if current_thread() is not main_thread():
         _diagnostic("full-screen mode requires the main thread")
@@ -160,7 +164,14 @@ def run(url, *, draw=None, fps=_DEFAULT_FPS, theme="neon", ascii_mode=False, aft
         _diagnostic("invalid workbench presentation rate")
         return 2
     fps = min(fps, _MAX_FPS)
-    views = None
+    store = StateStore()
+    try:
+        worker = ObserverWorker(ObserverTransport(url, store))
+    except (ClientError, ValueError):
+        _diagnostic("workbench observer configuration was rejected")
+        return 3
+
+    views = profile = None
     if draw is None:
         from .ui.screen import THEMES
         from .ui.views import Workbench
@@ -176,14 +187,16 @@ def run(url, *, draw=None, fps=_DEFAULT_FPS, theme="neon", ascii_mode=False, aft
                 error = str(exc)
             except (TypeError, ValueError):
                 error = "choose two local Afterimage snapshots"
+        if profile_key is not _NO_PROFILE:
+            from ._profile_session import PROFILE_CLOSE_WAIT, ProfileSession
+            from ._profile_store import ProfileStore
+
+            profile = ProfileSession(ProfileStore(profile_key, secret=profile_secret)
+                                     if profile_key is not None else None)
         views = Workbench(terminal.curses, theme=theme, ascii_mode=ascii_mode,
-                          comparison=comparison, error=error)
-    store = StateStore()
-    try:
-        worker = ObserverWorker(ObserverTransport(url, store))
-    except (ClientError, ValueError):
-        _diagnostic("workbench observer configuration was rejected")
-        return 3
+                          comparison=comparison, error=error,
+                          preferences=profile.initial if profile is not None else None,
+                          save_preferences=profile.submit if profile is not None else None)
 
     shutdown = Shutdown(terminal.restore)
     code, message = 0, None
@@ -193,7 +206,7 @@ def run(url, *, draw=None, fps=_DEFAULT_FPS, theme="neon", ascii_mode=False, aft
             try:
                 terminal.acquire()
                 active = True
-                code, message = _loop(terminal, shutdown, worker, store, draw, views, fps)
+                code, message = _loop(terminal, shutdown, worker, store, draw, views, fps, profile)
             except TerminalError as error:
                 code, message = (3 if active else 2), str(error)
             except Exception:
@@ -202,6 +215,9 @@ def run(url, *, draw=None, fps=_DEFAULT_FPS, theme="neon", ascii_mode=False, aft
                 )
             finally:
                 shutdown.arm_terminal_cleanup()
+                if profile is not None:
+                    profile.stop()
+                    profile_deadline = monotonic() + PROFILE_CLOSE_WAIT
                 worker.stop()
                 if not terminal.release() and code == 0:
                     code, message = 3, "could not restore the original terminal attributes"
@@ -212,6 +228,8 @@ def run(url, *, draw=None, fps=_DEFAULT_FPS, theme="neon", ascii_mode=False, aft
                     # Interpreter shutdown may otherwise wait on the worker's
                     # executor. The terminal lease has already been released.
                     os._exit(128 + shutdown.signum if shutdown.signum else 3)
+                if profile is not None:
+                    profile.join(max(0, profile_deadline - monotonic()))
                 worker_failed = worker.failure is not None or worker.outcome in (
                     TransportOutcome.AUTH_REJECTED, TransportOutcome.TLS_FAILED,
                 )
@@ -220,4 +238,7 @@ def run(url, *, draw=None, fps=_DEFAULT_FPS, theme="neon", ascii_mode=False, aft
     except (OSError, RuntimeError, ValueError):
         _diagnostic("could not establish workbench terminal lifecycle")
         return 2
+    finally:
+        if profile is not None:
+            profile.stop()
     return 128 + shutdown.signum if shutdown.signum else code
