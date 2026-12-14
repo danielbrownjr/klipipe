@@ -9,9 +9,8 @@ import struct
 import sys
 import termios
 
+from ._viewport import MIN_COLS, MIN_ROWS
 
-MIN_COLS = 31
-MIN_ROWS = 15
 _TTY_ERRORS = (OSError, termios.error)
 
 

@@ -5,10 +5,9 @@ from math import ceil
 
 from .._model import ConnectionState, FieldState
 from ..events import EventKind
+from .deck_layout import MIN_WIDE_DECK, MIN_WIDE_ROWS, lower_band_height
 from .screen import Screen, THEMES, cells
-from .telemetry import (
-    MIN_WIDE_DECK, deck_entities, draw_deck, draw_job, draw_scope, visible_deck_entities,
-)
+from .telemetry import deck_entities, draw_deck, draw_job, draw_scope, visible_deck_entities
 
 
 class Action(Enum):
@@ -230,9 +229,9 @@ class Workbench:
         if not entities:
             return (common, shown.capabilities is not None, _age(shown.connection_age(stamp)),
                     shown.klippy, shown.connection, shown.software_version)
-        if self.page == "scope" or width < MIN_WIDE_DECK or height < 20:
+        if self.page == "scope" or width < MIN_WIDE_DECK or height < MIN_WIDE_ROWS:
             return common
-        lower_h = max(7, min(14, (height - 4) // 3))
+        lower_h = lower_band_height(height)
         return (common, shown.capabilities, _fields_key(shown.status, stamp), _age(shown.connection_age(stamp)),
                 _retry(shown, stamp), shown.retry_attempt, shown.software_version,
                 self.disclosure_since, _event_window(shown.events, lower_h, False))

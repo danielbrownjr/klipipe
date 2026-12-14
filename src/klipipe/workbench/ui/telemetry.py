@@ -6,11 +6,11 @@ from math import ceil
 
 from .._model import MAX_ENTITIES, MAX_SAMPLES, ConnectionState, EntityKind, FieldState
 from ..state import Snapshot
+from .deck_layout import MIN_WIDE_DECK, MIN_WIDE_ROWS, compact_scope_height, lower_band_height, segments
 from .graphs import braille, number, spark, target_row, thermal_range
 from .screen import Screen, cells
 
 
-MIN_WIDE_DECK = 68
 _WIDE_SCOPES = 3
 _THERMAL_RANGE = (-273.15, 2_000)
 _PRESENT = {FieldState.REPORTED, FieldState.DERIVED, FieldState.STALE}
@@ -28,10 +28,6 @@ def deck_entities(snapshot):
     )
 
 
-def _compact_scope_height(height):
-    return max(6, height - 11)
-
-
 def _summary_page(entities, selected, rows):
     per_page = max(1, rows - 1)
     start = selected // per_page * per_page
@@ -42,8 +38,8 @@ def visible_deck_entities(width, height, entities, selected):
     """Return the measurements and thermal histories drawn by the current deck page."""
     if not entities:
         return (), ()
-    if width < MIN_WIDE_DECK or height < 20:
-        _, readings = _summary_page(entities, selected, height - _compact_scope_height(height) - 5)
+    if width < MIN_WIDE_DECK or height < MIN_WIDE_ROWS:
+        _, readings = _summary_page(entities, selected, height - compact_scope_height(height) - 5)
         scopes = entities[selected:selected + 1]
     else:
         first = selected // _WIDE_SCOPES * _WIDE_SCOPES
@@ -346,15 +342,6 @@ def select_panels(snapshot, columns, rows, *, registry=PANELS):
     )
 
 
-def _segment(total, count):
-    unit, spare = divmod(total - count + 1, count)
-    start = 0
-    for index in range(count):
-        width = unit + (index < spare)
-        yield start, width
-        start += width + 1
-
-
 def _empty_deck(screen, snapshot, now):
     h, w = screen.h - 5, screen.w
     screen.panel(3, 0, h, w, "THERMAL / STATUS")
@@ -373,20 +360,20 @@ def draw_deck(screen: Screen, snapshot: Snapshot, *, now: float, channel=0, auto
         return
     selected = channel % len(entities)
     w, h = screen.w, screen.h
-    if w < MIN_WIDE_DECK or h < 20:
-        scope_h = _compact_scope_height(h)
+    if w < MIN_WIDE_DECK or h < MIN_WIDE_ROWS:
+        scope_h = compact_scope_height(h)
         _draw_measurement(screen, snapshot, entities[selected], 3, 0, scope_h, w,
                           now=now, autoscale=autoscale, active=True)
         y = 3 + scope_h
         _summary(screen, snapshot, entities, selected, y, h - y - 2)
         return
 
-    lower_h = max(7, min(14, (h - 4) // 3))
+    lower_h = lower_band_height(h)
     scope_h = h - lower_h - 5
     first = selected // _WIDE_SCOPES * _WIDE_SCOPES
     # Retain the three-scope visual hierarchy. Empty slots become an honest
     # instruments index, even on machines with just one admitted sensor.
-    for index, (x, width) in enumerate(_segment(w, _WIDE_SCOPES)):
+    for index, (x, width) in enumerate(segments(w, _WIDE_SCOPES)):
         position = first + index
         if position < len(entities):
             _draw_measurement(screen, snapshot, entities[position], 3, x, scope_h, width,
@@ -401,7 +388,7 @@ def draw_deck(screen: Screen, snapshot: Snapshot, *, now: float, channel=0, auto
     screen.right(2, w - 2, f" {first + 1}–{visible}/{len(entities)} entities{limited} ", "target")
     y = 3 + scope_h
     panels = select_panels(snapshot, (w - 2) // 3, lower_h)[:3]
-    for (x, width), panel in zip(_segment(w, len(panels)), panels):
+    for (x, width), panel in zip(segments(w, len(panels)), panels):
         panel.render(screen, snapshot, now, y, x, lower_h, width, activity)
 
 
@@ -435,7 +422,7 @@ def draw_job(screen: Screen, snapshot: Snapshot, *, now: float, offset=0):
     """Job and connection detail. Narrow pages use a bounded scroll offset."""
     if screen.w >= MIN_WIDE_DECK and screen.h >= 16:
         for (x, width), title, lines in zip(
-            _segment(screen.w, 2), ("JOB / RUN", "LINK / KLIPPY"),
+            segments(screen.w, 2), ("JOB / RUN", "LINK / KLIPPY"),
             (_job_lines(snapshot), _link_lines(snapshot, now)),
         ):
             _panel_lines(screen, 3, x, screen.h - 5, width, title, lines)

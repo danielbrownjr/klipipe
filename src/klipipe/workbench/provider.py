@@ -4,14 +4,13 @@ from collections.abc import Iterable, Mapping
 import re
 
 from ._model import (
-    Capabilities, EntityKind, EntitySpec, FieldState, FieldValue, Generation, MAX_ENTITIES, Update,
+    Capabilities, EntityKind, EntitySpec, FieldState, FieldValue, Generation, MAX_ENTITIES,
+    MAX_OBJECT_ID, Update, valid_object_id,
 )
 from .normalize import INVALID, MISSING, normalize_field, safe_text
 
 
-MAX_OBJECT_ID = 96
 _MAX_ORDER_TIME = 10**12  # seconds, conservative representability bound
-_OBJECT_ID = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_. -]*")
 _EXTRUDER = re.compile(r"extruder[0-9]*")
 _FAN_PREFIXES = ("heater_fan ", "controller_fan ", "fan_generic ")
 _SENSOR_PREFIXES = ("temperature_sensor ", "temperature_host ", "temperature_combined ",
@@ -85,8 +84,7 @@ class GenericMoonrakerProvider:
 
     def _valid_id(self, name: str) -> bool:
         # Keep lookup identities unchanged and suppress credential-bearing IDs.
-        return (len(name) <= MAX_OBJECT_ID and _OBJECT_ID.fullmatch(name) is not None
-                and not name.endswith(" ") and not (self._credential and self._credential in name))
+        return valid_object_id(name) and not (self._credential and self._credential in name)
 
     def discover(self, object_ids: Iterable[object],
                  metadata: Mapping[str, object] | None = None) -> Capabilities:

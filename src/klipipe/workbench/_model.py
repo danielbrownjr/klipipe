@@ -3,13 +3,21 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
+import re
 from types import MappingProxyType
 
 
 MAX_ENTITIES = 32
 MAX_SAMPLES = 240
+MAX_OBJECT_ID = 96
+_OBJECT_ID = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_. -]*")
 _MAX_STATUS_OBJECTS = 8
 _MAX_FIELDS = 16
+
+
+def valid_object_id(name: str) -> bool:
+    """Check the shared syntax for an exact, case-sensitive object identity."""
+    return len(name) <= MAX_OBJECT_ID and _OBJECT_ID.fullmatch(name) is not None and not name.endswith(" ")
 
 
 class FieldState(Enum):
