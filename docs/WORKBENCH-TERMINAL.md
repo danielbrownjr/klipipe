@@ -28,7 +28,7 @@ key-to-RPC path.
 ## Worker and foreground lifecycle
 
 The application starts one observer worker with its own asyncio loop
-and socket. The worker runs its existing Stage 2 transport, including
+and socket. The worker runs its observer transport, including
 the one-second WebSocket close policy. Snapshots need no call into
 that loop. On ordinary exit the application requests worker stop,
 restores the terminal, then waits up to 1.25 seconds for the worker.

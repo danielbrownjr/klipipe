@@ -9,7 +9,11 @@ upstream compatibility and end-to-end command-observation latency. The
 [WP1 flood evidence](OBSERVATION-REMEDIATION-QUALIFICATION.md) already covers
 hostile continuous traffic, signal latency, and a permanently unread pipe.
 
-## Reproduce
+## Reproduce the recorded candidate benchmark
+
+The example pins the historical v0.3.0 observation candidate to reproduce
+its measurements. For installation of the published beta, see the
+[README](../README.md#install).
 
 Requires Linux with readable `/proc`, process affinity support, CPython 3.10
 or higher, and a disposable virtual environment. Install a locally verified
