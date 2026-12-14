@@ -1,6 +1,6 @@
 # Klipipe
 
-`klip` is a Unix CLI for the Klipper G-code console through Moonraker. It supports shell pipelines, scripts, an interactive console, and live console monitoring. Afterimage captures settings for offline comparison. The provisional v0.3.0 adds best-effort cross-client observation.
+`klip` is a Unix CLI for the Klipper G-code console through Moonraker. It supports shell pipelines, scripts, an interactive console, and live console monitoring. Afterimage captures settings for offline comparison. The development build also includes PHASEGLASS, a read-only terminal workbench.
 
 ## Install
 
@@ -111,6 +111,19 @@ unset MOONRAKER_API_KEY
 ```
 
 TLS certificates use Python's normal trust store and hostname verification. To use a private CA, set `SSL_CERT_FILE` to a trusted CA bundle. See [Moonraker authorization](https://moonraker.readthedocs.io/en/latest/external_api/authorization/).
+
+### PHASEGLASS workbench
+
+Run `klip -pg`, `klip --pg` or `phaseglass` from the same development distribution. The workbench shows generic thermal and job telemetry, connection and Klippy health, metadata-first observations, a read-only command catalog, and optional local Afterimage comparisons. Use classic `klip --interactive` for explicit G-code execution. PHASEGLASS has no emergency-stop or printer safety function.
+
+```bash
+klip -pg --help
+klip -pg --host 127.0.0.1 --port 7125
+phaseglass --url wss://printer.example.net/moonraker/websocket --theme instrument
+klip -pg --afterimage before.json after.json
+```
+
+Press `?` for navigation, `t` to cycle themes and `q` to exit. The workbench requires a foreground terminal with Python curses and usable terminfo. Resize to at least 31 columns by 15 rows to open the observer session. The distribution adds no Python dependency for the workbench. [Invocation, keys and terminal limits](docs/WORKBENCH-VIEWS.md)
 
 ### Output and exit status
 

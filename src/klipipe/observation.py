@@ -97,26 +97,143 @@ def _excerpt(value: str, secret: str) -> tuple[str, bool, bool]:
     return "".join(parts), redacted, position < len(value)
 
 
-class Observation:
-    """Reconcile store windows and render independent live observations."""
+class ObservationRecord(NamedTuple):
+    kind: str
+    observed_at: str
+    source: str
+    label: str
+    text: str | None
+    server_time: str | None
+    continuity: str | None
+    reason: str | None
+    action: str | None
 
-    def __init__(self, write: Callable[[str], None], secret: str,
-                 *, as_json: bool, show_text: bool):
-        self._write = write
-        self._secret = secret
-        self._as_json = as_json
+
+_Publish = Callable[[ObservationRecord], None]
+
+
+class ObservationFeed:
+    """Reconcile bounded history and publish independent live observations."""
+
+    def __init__(self, *, show_text: bool):
         self._show_text = show_text
         self._previous: tuple[_Row, ...] | None = None
         self._started = False
         self._ended = False
 
-    def _emit(self, kind: str, stamp: str, source: str, label: str, *,
+    def set_show_text(self, enabled: bool) -> None:
+        self._show_text = enabled
+
+    def _emit(self, publish: _Publish, kind: str, stamp: str, source: str, label: str, *,
               text: str | None = None, server_time: int | Decimal | None = None,
-              **details) -> None:
-        event = {"schema_version": 1, "type": kind, "observed_at": stamp, "source": source, **details}
-        human = f"{stamp[11:19]}  {label}"
-        if self._show_text and text is not None:
-            excerpt, redacted, truncated = _excerpt(text, self._secret)
+              continuity: str | None = None, reason: str | None = None,
+              action: str | None = None) -> None:
+        publish(ObservationRecord(
+            kind, stamp, source, label, text if self._show_text else None,
+            _timestamp(server_time) if server_time is not None else None,
+            continuity, reason, action,
+        ))
+
+    def _start(self, publish: _Publish, stamp: str) -> None:
+        if not self._started:
+            self._started = True
+            self._emit(
+                publish, "observation_start", stamp, _LOCAL,
+                "Observing Moonraker (best effort)",
+            )
+
+    def _commands(self, publish: _Publish, rows: tuple[_Row, ...], stamp: str, continuity: str) -> None:
+        label = "command  [history, first retained]" if continuity == "first_retained" else "command  [history]"
+        for row in rows:
+            if row.kind == "command":
+                self._emit(
+                    publish, "command_observed", stamp, _STORE, label,
+                    text=row.message, server_time=row.server_time, continuity=continuity,
+                )
+
+    def _gap(self, publish: _Publish, stamp: str, reason: str, action: str, label: str) -> None:
+        self._emit(publish, "observation_gap", stamp, _LOCAL, label,
+                   reason=reason, action=action)
+
+    def history(self, result: object, publish: _Publish) -> None:
+        if self._ended:
+            return
+        current = _rows(result)
+        previous, self._previous = self._previous, current
+        stamp = _now()
+        self._start(publish, stamp)
+        if previous is None or current == previous:
+            return
+        if not previous:
+            self._commands(publish, current, stamp, "first_retained")
+            return
+
+        overlap = 0
+        for length in range(1, min(len(previous), len(current)) + 1):
+            if previous[-length:] != current[:length]:
+                continue
+            if overlap:
+                self._gap(publish, stamp, "history_ambiguous_overlap", "new_baseline",
+                          "history gap: overlap ambiguous, baseline reset")
+                return
+            overlap = length
+        if overlap:
+            self._commands(publish, current[overlap:], stamp, "inferred")
+        else:
+            self._gap(publish, stamp, "history_no_overlap", "new_baseline",
+                      "history gap: overlap missing, baseline reset")
+
+    def response(self, text: str, publish: _Publish) -> None:
+        if not self._ended:
+            stamp = _now()
+            self._start(publish, stamp)
+            self._emit(publish, "response_observed", stamp, _RESPONSE, "response [live]", text=text)
+
+    def terminate(self, publish: _Publish, *, transport_lost: bool = False) -> None:
+        if self._ended:
+            return
+        self._ended = True
+        self._previous = None
+        if transport_lost:
+            reason, label = "transport_lost", "transport gap: connection lost, session ended"
+        else:
+            reason, label = "session_failed", "observation gap: session failed"
+        self._gap(publish, _now(), reason, "terminate", label)
+
+
+class Observation:
+    """Render classic observation output from the shared reconciler."""
+
+    def __init__(self, write: Callable[[str], None], secret: str,
+                 *, as_json: bool, show_text: bool):
+        self._feed = ObservationFeed(show_text=show_text)
+        self._write = write
+        self._secret = secret
+        self._as_json = as_json
+
+    def history(self, result: object) -> None:
+        self._feed.history(result, self._render)
+
+    def response(self, text: str) -> None:
+        self._feed.response(text, self._render)
+
+    def terminate(self, *, transport_lost: bool = False) -> None:
+        self._feed.terminate(self._render, transport_lost=transport_lost)
+
+    def _render(self, record: ObservationRecord) -> None:
+        event = {
+            "schema_version": 1, "type": record.kind, "observed_at": record.observed_at,
+            "source": record.source,
+        }
+        if record.kind == "observation_start":
+            event.update(mode="best_effort", poll_interval_s=POLL_INTERVAL, history_limit=HISTORY_LIMIT)
+        if record.continuity is not None:
+            event["continuity"] = record.continuity
+        if record.reason is not None:
+            event.update(reason=record.reason, missing=None, action=record.action)
+        human = f"{record.observed_at[11:19]}  {record.label}"
+        if record.text is not None:
+            excerpt, redacted, truncated = _excerpt(record.text, self._secret)
             event["text"] = excerpt
             human += f"  {excerpt}"
             if redacted:
@@ -127,75 +244,8 @@ class Observation:
                 human += " [truncated]"
         if self._as_json:
             line = json.dumps(event, ensure_ascii=True, separators=(",", ":"))
-            if server_time is not None:
-                line = line[:-1] + f',"server_time":{_timestamp(server_time)}}}'
+            if record.server_time is not None:
+                line = line[:-1] + f',"server_time":{record.server_time}}}'
             self._write(line)
         else:
             self._write(human)
-
-    def _start(self, stamp: str) -> None:
-        if not self._started:
-            self._started = True
-            self._emit(
-                "observation_start", stamp, _LOCAL,
-                "Observing Moonraker (best effort)",
-                mode="best_effort", poll_interval_s=POLL_INTERVAL, history_limit=HISTORY_LIMIT,
-            )
-
-    def _commands(self, rows: tuple[_Row, ...], stamp: str, continuity: str) -> None:
-        label = "command  [history, first retained]" if continuity == "first_retained" else "command  [history]"
-        for row in rows:
-            if row.kind == "command":
-                self._emit(
-                    "command_observed", stamp, _STORE, label,
-                    text=row.message, server_time=row.server_time, continuity=continuity,
-                )
-
-    def _gap(self, stamp: str, reason: str, action: str, label: str) -> None:
-        self._emit("observation_gap", stamp, _LOCAL, label,
-                   reason=reason, missing=None, action=action)
-
-    def history(self, result: object) -> None:
-        if self._ended:
-            return
-        current = _rows(result)
-        previous, self._previous = self._previous, current
-        stamp = _now()
-        self._start(stamp)
-        if previous is None or current == previous:
-            return
-        if not previous:
-            self._commands(current, stamp, "first_retained")
-            return
-
-        overlap = 0
-        for length in range(1, min(len(previous), len(current)) + 1):
-            if previous[-length:] != current[:length]:
-                continue
-            if overlap:
-                self._gap(stamp, "history_ambiguous_overlap", "new_baseline",
-                          "history gap: overlap ambiguous, baseline reset")
-                return
-            overlap = length
-        if overlap:
-            self._commands(current[overlap:], stamp, "inferred")
-        else:
-            self._gap(stamp, "history_no_overlap", "new_baseline",
-                      "history gap: overlap missing, baseline reset")
-
-    def response(self, text: str) -> None:
-        if not self._ended:
-            stamp = _now()
-            self._start(stamp)
-            self._emit("response_observed", stamp, _RESPONSE, "response [live]", text=text)
-
-    def terminate(self, *, transport_lost: bool = False) -> None:
-        if self._ended:
-            return
-        self._ended = True
-        self._previous = None
-        if transport_lost:
-            reason, label = "transport_lost", "transport gap: connection lost, session ended"
-        else:
-            reason, label = "session_failed", "observation gap: session failed"
-        self._gap(_now(), reason, "terminate", label)

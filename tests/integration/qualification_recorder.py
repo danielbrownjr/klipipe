@@ -16,7 +16,7 @@ import sysconfig
 import tempfile
 import time
 import unittest
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 from datetime import datetime, timezone
 from importlib import metadata, util
 from pathlib import Path
@@ -62,6 +62,11 @@ def execution(provenance, target, machine, bits):
     }
 
 
+def qualification_locale():
+    # CPython's UTF-8 mode does not set the native curses locale.
+    return "en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8"
+
+
 def environment():
     name = platform.system()
     distro = {}
@@ -77,6 +82,7 @@ def environment():
         "os": {"system": name, "kernel_release": platform.release(), **distro},
         "machine": platform.machine(),
         "userspace_bits": struct.calcsize("P") * 8,
+        "qualification_locale": qualification_locale(),
         "python": {
             "implementation": platform.python_implementation(),
             "version": platform.python_version(),
@@ -203,7 +209,7 @@ def check_environment(home):
         "PATH": os.pathsep.join([sysconfig.get_path("scripts"), os.environ.get("PATH", os.defpath)]),
         "HOME": str(home),
         "XDG_CONFIG_HOME": str(home),
-        "LC_ALL": "C",
+        "LC_ALL": qualification_locale(),
         "TERM": "dumb",
         "PYTHONNOUSERSITE": "1",
         "PYTHONUTF8": "1",
@@ -212,14 +218,15 @@ def check_environment(home):
     }
 
 
-def run_check(name, command, repo, env, timeout):
+def run_check(name, command, repo, env, timeout, *, log_file=None):
     started_at = utc()
     start = time.monotonic()
-    with tempfile.TemporaryFile() as output:
+    diagnostics = log_file.open("wb") if log_file is not None else nullcontext(subprocess.DEVNULL)
+    with tempfile.TemporaryFile() as output, diagnostics as stderr:
         try:
             with subprocess.Popen(
                 command, cwd=repo, env=env, stdin=subprocess.DEVNULL,
-                stdout=output, stderr=subprocess.DEVNULL, start_new_session=True,
+                stdout=output, stderr=stderr, start_new_session=True,
             ) as peer:
                 try:
                     code = peer.wait(timeout=timeout)
@@ -235,6 +242,8 @@ def run_check(name, command, repo, env, timeout):
             code, status = None, "unavailable"
         output.seek(0)
         stdout = output.read(32 * 1024)
+    if log_file is not None and name != "unit_suite":
+        log_file.with_suffix(".stdout").write_bytes(stdout)
     return {
         "name": name, "status": status, "exit_code": code, "started_at": started_at,
         "finished_at": utc(), "seconds": round(time.monotonic() - start, 6),
@@ -251,7 +260,7 @@ def stop_group(pid):
 def suite_child():
     with redirect_stdout(sys.stderr):
         loader = unittest.TestLoader()
-        result = unittest.TextTestRunner(stream=sys.stderr).run(loader.discover("."))
+        result = unittest.TextTestRunner(stream=sys.stderr, verbosity=2).run(loader.discover("."))
     print(json.dumps({
         "ran": result.testsRun,
         "failures": [test.id() for test, _ in result.failures],
@@ -282,6 +291,15 @@ def run_checks(repo, package, artifact, args):
     checks = []
     with tempfile.TemporaryDirectory(prefix="klipipe-qualification-") as home:
         env = check_environment(home)
+        evidence = args.evidence_dir
+        if evidence is not None:
+            evidence.mkdir(parents=True, exist_ok=True)
+            env.update(
+                KLIP_WORKBENCH_SHELL_EVIDENCE=str(evidence / "workbench-pty"),
+                KLIP_WORKBENCH_EVIDENCE=str(evidence / "workbench-transport"),
+                KLIPIPE_COMPLETION_PTY_EVIDENCE=str(evidence / "completion-pty"),
+                KLIP_COMPLETION_EVIDENCE=str(evidence / "completion-protocol"),
+            )
         klip = str(Path(sysconfig.get_path("scripts")) / "klip")
         commands = (
             ("dependency_integrity", [sys.executable, "-m", "pip", "check"]),
@@ -290,7 +308,8 @@ def run_checks(repo, package, artifact, args):
             ("unit_suite", [sys.executable, "-m", "tests.integration.qualification_recorder", "--suite-child"]),
         )
         for name, command in commands:
-            result, output = run_check(name, command, repo, env, args.timeout_seconds)
+            log_file = evidence / (name + ".log") if evidence is not None else None
+            result, output = run_check(name, command, repo, env, args.timeout_seconds, log_file=log_file)
             if name == "installed_version" and result["status"] == "pass":
                 if output != f"klip {package['version']}\n".encode("utf-8"):
                     result.update(status="fail", reason="installed version disagrees with package metadata")
@@ -331,7 +350,10 @@ def parse_args(argv):
     parser.add_argument("--provenance", choices=EXECUTION, default="unspecified")
     parser.add_argument("--timeout-seconds", type=int, default=600, help="per-check timeout")
     parser.add_argument("--skip", help="reason an unavailable row was not executed")
+    parser.add_argument("--evidence-dir", type=Path, help="retain detailed check logs and synthetic receipts")
     args = parser.parse_args(argv)
+    if args.evidence_dir is not None:
+        args.evidence_dir = args.evidence_dir.resolve()
     if not SHA1.fullmatch(args.revision):
         parser.error("--revision must be a full lowercase Git commit")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,79}", args.release):
