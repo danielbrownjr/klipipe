@@ -9,17 +9,20 @@ import struct
 import sys
 import termios
 
+from ._terminfo import REPEAT_TEMPLATE, affected_rep_runtime, private_rep_entry
+
 
 MIN_COLS = 31
 MIN_ROWS = 15
 _TTY_ERRORS = (OSError, termios.error)
+_REP_ERROR = "could not isolate Darwin Unicode repeat. Run PHASEGLASS with --ascii"
 
 
 class TerminalError(Exception):
     """A fixed diagnostic suitable for startup or terminal shutdown."""
 
 
-def preflight():
+def preflight(resources, *, ascii_mode=False):
     if not os.isatty(0):
         raise TerminalError("standard input must be a terminal")
     if not os.isatty(1):
@@ -33,27 +36,34 @@ def preflight():
         curses = importlib.import_module("curses")
     except ImportError:
         raise TerminalError("curses support is unavailable in this Python build") from None
+    affected = affected_rep_runtime(curses, name, ascii_mode=ascii_mode)
+    private = affected and resources.enter_context(private_rep_entry())
     try:
         curses.setupterm(name, fd=1)
         if curses.tigetstr("cup") is None or curses.tigetstr("clear") is None:
             raise TerminalError("terminfo lacks full-screen controls")
+        if affected:
+            repeat = curses.tigetstr("rep")
+            if repeat is not None and (private or repeat == REPEAT_TEMPLATE):
+                raise TerminalError(_REP_ERROR)
     except (curses.error, OSError):
         raise TerminalError("terminal has missing or invalid terminfo") from None
     try:
         os.get_terminal_size(1)
     except OSError:
         raise TerminalError("could not determine terminal dimensions") from None
-    return curses
+    return curses, private
 
 
 class Terminal:
     """A foreground lease with a complete kernel termios baseline."""
 
-    def __init__(self, curses):
+    def __init__(self, curses, *, private_terminfo=False):
         self.curses = curses
         self.window = None
         self._owns_modes = False
         self._saved = None
+        self._private_terminfo = private_terminfo
         self.pgrp = os.getpgrp()
 
     @property
@@ -74,6 +84,8 @@ class Terminal:
             self._owns_modes = True
             if self.window is None:
                 self.window = self.curses.initscr()
+                if self._private_terminfo and self.curses.tigetstr("rep") is not None:
+                    raise TerminalError(_REP_ERROR)
             else:
                 self.curses.def_shell_mode()
             self.curses.cbreak()

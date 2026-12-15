@@ -46,6 +46,24 @@ plain help and argument diagnostics. The local qualification scope
 is Linux x86-64 PTYs. Native ARM64, Apple Silicon, Ghostty and Blink/SSH
 acceptance are separate.
 
+### Darwin Unicode repeat compatibility
+
+The Apple Silicon build of Darwin ncurses 6.0.20150808 can emit malformed
+output for a run of repeated Unicode characters with the affected
+`xterm-ghostty` terminfo entry. PHASEGLASS creates a temporary private
+copy of the verified compiled entry from Ghostty's `TERMINFO` directory
+and cancels its `rep` capability. The application retains `TERM` and
+the other capabilities. It checks the cancellation before and after the
+first curses screen opens, then removes the copy and restores the
+process's prior lookup environment.
+
+The correction is scoped to the verified Apple Silicon curses build
+and compiled terminfo entry. If the affected repeat capability is
+still enabled, startup reports the problem and prompts for `--ascii`.
+Explicit ASCII mode uses the user's original terminfo and glyph
+fallback. The linked ncurses build and installed terminfo can change
+when Python, macOS or Ghostty updates.
+
 ## Layout and provenance
 
 The title, themed rounded panels, thermal scope grid, focus, Braille

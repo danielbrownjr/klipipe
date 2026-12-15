@@ -1,5 +1,6 @@
 """Internal PHASEGLASS terminal shell. Views consume immutable snapshots."""
 
+from contextlib import ExitStack
 from math import isfinite
 import os
 import signal
@@ -144,8 +145,14 @@ def run(url, *, draw=None, fps=_DEFAULT_FPS, theme="neon", ascii_mode=False, aft
     if current_thread() is not main_thread():
         _diagnostic("full-screen mode requires the main thread")
         return 2
+    with ExitStack() as startup:
+        return _run(startup, url, draw, fps, theme, ascii_mode, afterimage_paths)
+
+
+def _run(startup, url, draw, fps, theme, ascii_mode, afterimage_paths):
     try:
-        terminal = Terminal(preflight())
+        curses, private = preflight(startup, ascii_mode=ascii_mode)
+        terminal = Terminal(curses, private_terminfo=private)
         if not terminal.foreground():
             raise TerminalError("workbench requires the foreground terminal")
     except TerminalError as error:
@@ -191,6 +198,9 @@ def run(url, *, draw=None, fps=_DEFAULT_FPS, theme="neon", ascii_mode=False, aft
             try:
                 terminal.acquire()
                 active = True
+                # ncurses now owns the selected entry. Drop the private
+                # lookup directory before any rendering or observer work.
+                startup.close()
                 code, message = _loop(terminal, shutdown, worker, store, draw, views, fps)
             except TerminalError as error:
                 code, message = (3 if active else 2), str(error)
